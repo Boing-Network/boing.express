@@ -29,6 +29,31 @@ export function signableHash(tx: Transaction): Uint8Array {
 // Domains come from boing.network chain-metadata.json (generated); tests/txSigningGolden.test.ts pins the resulting digests.
 const DOMAIN_V2 = new TextEncoder().encode(SIGNING_DOMAINS.tx);
 const DOMAIN_PRIORITY = new TextEncoder().encode(SIGNING_DOMAINS.priorityTip);
+const DOMAIN_GAS = new TextEncoder().encode(SIGNING_DOMAINS.gasLimit);
+
+/**
+ * Digest with a declared gas limit. Gas limit `0` == [`signableHashWithTip`]. Non-zero:
+ * BLAKE3(`BOING_TX_GAS` || chain_id || nonce || sender || payload || access_list || tip_le16 || gas_limit_le8).
+ */
+export function signableHashFull(
+  tx: Transaction,
+  chainId: bigint,
+  priorityTip: bigint = tx.priorityTip ?? 0n,
+  gasLimit: bigint = tx.gasLimit ?? 0n
+): Uint8Array {
+  if (gasLimit === 0n) return signableHashWithTip(tx, chainId, priorityTip);
+  const body = legacyPreimage(tx);
+  const input = new Uint8Array(DOMAIN_GAS.length + 8 + body.length + 16 + 8);
+  const dv = new DataView(input.buffer);
+  input.set(DOMAIN_GAS, 0);
+  dv.setBigUint64(DOMAIN_GAS.length, chainId, true);
+  input.set(body, DOMAIN_GAS.length + 8);
+  const t = DOMAIN_GAS.length + 8 + body.length;
+  dv.setBigUint64(t, priorityTip & ((1n << 64n) - 1n), true);
+  dv.setBigUint64(t + 8, priorityTip >> 64n, true);
+  dv.setBigUint64(t + 16, gasLimit, true);
+  return blake3(input);
+}
 
 /**
  * v2 (chain-bound) signable hash, security fix #2 (cross-chain replay):
@@ -82,10 +107,14 @@ export async function signTransaction(
   chainId?: bigint | null
 ): Promise<Uint8Array> {
   const tip = tx.priorityTip ?? 0n;
+  const gas = tx.gasLimit ?? 0n;
   let message: Uint8Array;
   if (chainId == null) {
     if (tip !== 0n) throw new Error('priorityTip requires chain-bound (v2) signing');
+    if (gas !== 0n) throw new Error('gasLimit requires chain-bound (v2) signing');
     message = signableHash(tx);
+  } else if (gas !== 0n) {
+    message = signableHashFull(tx, chainId, tip, gas);
   } else {
     message = tip === 0n ? signableHashV2(tx, chainId) : signableHashWithTip(tx, chainId, tip);
   }

@@ -10,8 +10,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as ed from '@noble/ed25519';
 import { blake3 } from '@noble/hashes/blake3.js';
-import { encodeAccessList, encodePayload, encodeSignedTransaction } from '../src/boing/bincode';
-import { signableHashV2, signableHashWithTip, signTransaction } from '../src/boing/signing';
+import { encodeAccessList, encodePayload, encodeSignedTransaction, transactionIdFromSignedTransactionHex, transactionIdFromTransaction } from '../src/boing/bincode';
+import { signableHashFull, signableHashV2, signableHashWithTip, signTransaction } from '../src/boing/signing';
 import type { AccessList, Payload, Transaction } from '../src/boing/types';
 
 interface Vector {
@@ -19,8 +19,9 @@ interface Vector {
   chain_id: number;
   nonce: string;
   sender: string;
-  domain: 'BOING_TX_V2' | 'BOING_TX_PRIORITY';
+  domain: 'BOING_TX_V2' | 'BOING_TX_PRIORITY' | 'BOING_TX_GAS';
   priority_tip: string;
+  gas_limit?: string;
   payload: { kind: string; to?: string; amount?: string; contract?: string; calldata?: string };
   access_list: { read: string[]; write: string[] };
   payload_bincode_hex: string;
@@ -56,7 +57,15 @@ function payloadOf(v: Vector): Payload {
 function txOf(v: Vector): Transaction {
   const access_list: AccessList = { read: v.access_list.read.map(fromHex), write: v.access_list.write.map(fromHex) };
   const tip = BigInt(v.priority_tip);
-  return { nonce: BigInt(v.nonce), sender: fromHex(v.sender), payload: payloadOf(v), access_list, ...(tip > 0n ? { priorityTip: tip } : {}) } as Transaction;
+  const gas = BigInt(v.gas_limit ?? '0');
+  return {
+    nonce: BigInt(v.nonce),
+    sender: fromHex(v.sender),
+    payload: payloadOf(v),
+    access_list,
+    ...(tip > 0n ? { priorityTip: tip } : {}),
+    ...(gas > 0n ? { gasLimit: gas } : {}),
+  } as Transaction;
 }
 
 const seed = fromHex(fixture.signer_seed_hex);
@@ -67,6 +76,7 @@ describe('boing.network golden signing vectors', () => {
     expect(fixture.vectors.length).toBeGreaterThanOrEqual(5);
     expect(fixture.vectors.some((v) => v.domain === 'BOING_TX_V2' && v.priority_tip === '0')).toBe(true);
     expect(fixture.vectors.some((v) => v.domain === 'BOING_TX_PRIORITY')).toBe(true);
+    expect(fixture.vectors.some((v) => v.domain === 'BOING_TX_GAS')).toBe(true);
     expect(fixture.vectors.some((v) => v.chain_id === 6914)).toBe(true);
     expect(fixture.vectors.some((v) => v.priority_tip === ((1n << 128n) - 1n).toString())).toBe(true);
     expect(new Set(names).size).toBe(names.length);
@@ -80,9 +90,10 @@ describe('boing.network golden signing vectors', () => {
     const tx = txOf(v);
     const chain = BigInt(v.chain_id);
     const tipped = BigInt(v.priority_tip) > 0n;
+    const gas = BigInt(v.gas_limit ?? '0') > 0n;
 
-    it('domain follows the tip: V2 when zero, BOING_TX_PRIORITY otherwise', () => {
-      expect(v.domain).toBe(tipped ? 'BOING_TX_PRIORITY' : 'BOING_TX_V2');
+    it('domain follows the gas limit and tip: GAS, else V2 when untipped, else PRIORITY', () => {
+      expect(v.domain).toBe(gas ? 'BOING_TX_GAS' : tipped ? 'BOING_TX_PRIORITY' : 'BOING_TX_V2');
       const domainBytes = new TextEncoder().encode(v.domain);
       expect(hex(fromHex(v.preimage_hex).subarray(0, domainBytes.length))).toBe(hex(domainBytes));
     });
@@ -94,8 +105,10 @@ describe('boing.network golden signing vectors', () => {
 
     it('digest equals the documented BLAKE3 of the preimage, and the wallet reproduces it', () => {
       expect(hex(blake3(fromHex(v.preimage_hex)))).toBe(v.signing_digest_hex);
-      const mine = tipped ? signableHashWithTip(tx, chain) : signableHashV2(tx, chain);
+      const mine = gas ? signableHashFull(tx, chain) : tipped ? signableHashWithTip(tx, chain) : signableHashV2(tx, chain);
       expect(hex(mine)).toBe(v.signing_digest_hex);
+      // signableHashFull without a gas limit must collapse to the tip / v2 digest.
+      expect(hex(signableHashFull(tx, chain, tx.priorityTip ?? 0n, 0n))).toBe(hex(signableHashWithTip(tx, chain)));
       // signableHashWithTip with a zero tip must collapse to the untipped v2 digest.
       expect(hex(signableHashWithTip(tx, chain, 0n))).toBe(hex(signableHashV2(tx, chain)));
     });
@@ -104,6 +117,8 @@ describe('boing.network golden signing vectors', () => {
       const sig = await signTransaction(tx, seed, chain);
       expect(hex(sig)).toBe(v.signature_hex);
       expect(hex(encodeSignedTransaction({ tx, signature: sig }))).toBe(v.signed_tx_bincode_hex);
+      // tx_id ignores the signature / tip / gas-limit trailer.
+      expect(transactionIdFromSignedTransactionHex(`0x${v.signed_tx_bincode_hex}`)).toBe(transactionIdFromTransaction(tx));
     });
   });
 

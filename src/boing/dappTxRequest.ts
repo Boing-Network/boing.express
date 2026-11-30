@@ -2,6 +2,7 @@
  * Parse dApp JSON transaction requests (boing_signTransaction / boing_sendTransaction).
  */
 
+import { payloadRunsVm } from './gasLimit';
 import { namePayloadSummary, rentFor } from './names';
 import { BOING_BASE_DECIMALS, formatNative } from './nativeUnit';
 import type { AccountId, AccessList, BatchCall, Payload, Transaction } from './types';
@@ -232,9 +233,10 @@ export function transactionSummary(tx: Transaction, ctx?: NativeAmountContext, o
     tx.priorityTip != null && tx.priorityTip > 0n
       ? ` | tip ${formatNativeBoing(tx.priorityTip, d)}`
       : '';
+  const tipAndGas = tx.gasLimit != null && tx.gasLimit > 0n ? `${tip} | gas limit ${tx.gasLimit.toString()}` : tip;
   const display = opts?.display?.trim();
   if (display) {
-    return `Boing tx | From ${from} | Nonce ${n} | ${display}${tip}`;
+    return `Boing tx | From ${from} | Nonce ${n} | ${display}${tipAndGas}`;
   }
   const p = tx.payload;
   let body: string;
@@ -325,7 +327,7 @@ export function transactionSummary(tx: Transaction, ctx?: NativeAmountContext, o
       return _e;
     }
   }
-  return `${body}${tip}`;
+  return `${body}${tipAndGas}`;
 }
 
 /** Structured rows for the extension signature approval window (richer than plain `transactionSummary`). */
@@ -757,12 +759,24 @@ export function transactionFromDappJson(
     if (tip > 0n) priorityTip = tip;
   }
 
+  const gasRaw = o.gas_limit ?? o.gasLimit;
+  let gasLimit: bigint | undefined;
+  if (gasRaw !== undefined && gasRaw !== null && gasRaw !== '') {
+    const g = parseU128String(gasRaw, 'gas_limit');
+    if (g >= 1n << 64n) throw new Error('gas_limit must fit in u64');
+    if (g > 0n) {
+      if (!payloadRunsVm(payload)) throw new Error('gas_limit is only allowed on contract calls, deploys and batches');
+      gasLimit = g;
+    }
+  }
+
   return {
     nonce: finalNonce,
     sender,
     payload,
     access_list,
     ...(priorityTip != null ? { priorityTip } : {}),
+    ...(gasLimit != null ? { gasLimit } : {}),
   };
 }
 

@@ -4,9 +4,10 @@
  * Simulates transaction before submit when boing_simulateTransaction is available.
  */
 
-import type { AccountId } from '../boing/types';
-import { accountIdToHex } from '../boing/types';
-import { buildSignedTransactionHex, registerConfiguredSigningChainId, signingChainIdForRpc } from '../boing/signing';
+import type { AccountId, BatchCall } from '../boing/types';
+import { accountIdFromHex, accountIdToHex } from '../boing/types';
+import { registerConfiguredSigningChainId, signingChainIdForRpc } from '../boing/signing';
+import { buildSignedTransactionHexForRpc } from '../boing/gasLimit';
 import { checkNodeCompat, configuredChainIdDecimal } from '../boing/nodeCompat';
 import { describeWalletError } from '../boing/errorMessages';
 import { describeRejection, rejectionFromError, rejectionFromMessage } from '../boing/submitRejection';
@@ -18,7 +19,6 @@ import type { NetworkConfig } from './types';
 import type { Transaction, Payload } from '../boing/types';
 import type { BatchStep } from './types';
 import {
-  buildBatchTransaction,
   buildTransferTransaction,
   nodeBatchMaxCalls,
   nodeSupportsNativeBatch,
@@ -48,7 +48,8 @@ async function signedNativeTx(
     payload,
     access_list: suggestedAccessList(sender, payload),
   };
-  return buildSignedTransactionHex(tx, privateKey, await signingChainIdForRpc(rpcUrl));
+  // VM txs get an estimated gas limit where the network supports it (lower up-front balance check).
+  return buildSignedTransactionHexForRpc(rpcUrl, tx, privateKey);
 }
 
 export function createBoingAdapter(config: NetworkConfig): NetworkAdapter {
@@ -264,25 +265,21 @@ export function createBoingAdapter(config: NetworkConfig): NetworkAdapter {
       nonce: bigint,
       privateKey: Uint8Array
     ): Promise<string> {
-      const senderHex = `0x${accountIdToHex(sender).replace(/^0x/i, '')}`;
-      const norm = (h: string) => `0x${h.replace(/^0x/i, '').toLowerCase()}`;
-      const tx = buildBatchTransaction({
-        nonce,
-        senderHex,
-        calls: steps.map((s) => {
-          if (s.kind === 'transfer') return { kind: 'transfer' as const, toHex: norm(s.toHex), amount: s.amount };
-          if (s.value != null && s.value > 0n) {
-            return {
-              kind: 'contractCallWithValue' as const,
-              contractHex: norm(s.contractHex),
+      // Signed natively (not via the SDK) so the batch can carry an estimated gas limit.
+      const calls: BatchCall[] = steps.map((s) =>
+        s.kind === 'transfer'
+          ? { kind: 'transfer', to: accountIdFromHex(s.toHex), amount: s.amount }
+          : {
+              kind: 'contract_call',
+              contract: accountIdFromHex(s.contractHex),
               calldata: s.calldata,
-              value: s.value,
-            };
-          }
-          return { kind: 'contractCall' as const, contractHex: norm(s.contractHex), calldata: s.calldata };
-        }),
-      });
-      return signTransactionInput(tx, privateKey, { chainId: await signingChainIdForRpc(rpcUrl) });
+              ...(s.value != null && s.value > 0n ? { value: s.value } : {}),
+            }
+      );
+      const payload: Payload = { kind: 'batch', calls };
+      const tx: Transaction = { nonce, sender, payload, access_list: suggestedAccessList(sender, payload) };
+      const hex = await buildSignedTransactionHexForRpc(rpcUrl, tx, privateKey);
+      return hex.startsWith('0x') ? hex : `0x${hex}`;
     },
 
     async simulateGas(signedTxHex: string): Promise<{

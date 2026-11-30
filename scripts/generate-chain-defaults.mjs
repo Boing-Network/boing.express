@@ -67,6 +67,7 @@ export function renderChainDefaults(meta) {
     signingDomains: {
       tx: str(sg.tx_signing_domain, 'signing.tx_signing_domain'),
       priorityTip: str(sg.priority_tip_signing_domain, 'signing.priority_tip_signing_domain'),
+      gasLimit: str(sg.gas_limit_signing_domain, 'signing.gas_limit_signing_domain'),
     },
     networks: { testnet: networkOf(meta, 'testnet'), mainnet: networkOf(meta, 'mainnet') },
   };

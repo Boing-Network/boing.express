@@ -46,6 +46,13 @@ function u128Bytes(v: bigint, what: string): Uint8Array {
   return b;
 }
 
+function u64Bytes(v: bigint, what: string): Uint8Array {
+  if (v < 0n || v >= 1n << 64n) throw new Error(`${what} out of u64 range`);
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, v, true);
+  return b;
+}
+
 function need32(b: Uint8Array, what: string): Uint8Array {
   if (b.length !== 32) throw new Error(`${what} must be 32 bytes`);
   return b;
@@ -318,11 +325,15 @@ export function encodeSignature(sig: Uint8Array): Uint8Array {
   return encodeVecU8(sig);
 }
 
-/** SignedTransaction: bincode(tx) || bincode(signature) [|| tip_u128 when tip > 0] */
+/**
+ * SignedTransaction: bincode(tx) || bincode(signature) [|| tip_u128 when tip > 0 or gas limit > 0]
+ * [|| gas_limit_u64 when gas limit > 0]. Matches Rust `SignedTransaction` serde.
+ */
 export function encodeSignedTransaction(st: SignedTransaction): Uint8Array {
   const tip = st.tx.priorityTip ?? 0n;
+  const gas = st.tx.gasLimit ?? 0n;
   const base = concatBytes([encodeTransaction(st.tx), encodeSignature(st.signature)]);
-  // Match Rust `skip_serializing_if = is_zero_u128`: tip omitted when zero.
+  if (gas !== 0n) return concatBytes([base, u128Bytes(tip, 'priorityTip'), u64Bytes(gas, 'gasLimit')]);
   if (tip === 0n) return base;
   return concatBytes([base, u128Bytes(tip, 'priorityTip')]);
 }
@@ -343,6 +354,7 @@ export function transactionIdFromTransaction(tx: Transaction): string {
 
 const SIGNED_TX_SIGNATURE_TRAIL_BYTES = 8 + 64;
 const SIGNED_TX_TIP_BYTES = 16;
+const SIGNED_TX_GAS_BYTES = 8;
 
 /**
  * Derive `tx_id` from `0x` + bincode(`SignedTransaction`) hex.
@@ -365,8 +377,9 @@ export function transactionIdFromSignedTransactionHex(signedTxHex: string): stri
     if (sigLen !== 64n) return null;
     return bytesToHex0x(blake3(bytes.subarray(0, sigLenOffset)));
   };
-  // Prefer tipped layout (sig then tip), then untipped.
+  // Prefer the gas-limit layout (sig, tip, gas limit), then tipped (sig, tip), then untipped.
   return (
+    tryOffset(bytes.length - SIGNED_TX_SIGNATURE_TRAIL_BYTES - SIGNED_TX_TIP_BYTES - SIGNED_TX_GAS_BYTES) ??
     tryOffset(bytes.length - SIGNED_TX_SIGNATURE_TRAIL_BYTES - SIGNED_TX_TIP_BYTES) ??
     tryOffset(bytes.length - SIGNED_TX_SIGNATURE_TRAIL_BYTES) ??
     (() => {
