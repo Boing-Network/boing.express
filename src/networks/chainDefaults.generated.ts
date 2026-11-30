@@ -28,7 +28,8 @@ export const NATIVE_CURRENCY = {
 
 export const SIGNING_DOMAINS = {
   tx: 'BOING_TX_V2',
-  priorityTip: 'BOING_TX_PRIORITY'
+  priorityTip: 'BOING_TX_PRIORITY',
+  gasLimit: 'BOING_TX_GAS'
 } as const;
 
 export const BUILTIN_NETWORKS: { testnet: BuiltinNetworkDefaults; mainnet: BuiltinNetworkDefaults } = {

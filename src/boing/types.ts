@@ -87,6 +87,13 @@ export interface Transaction {
    * v2 signing. Non-zero uses `BOING_TX_PRIORITY` and appends tip to signed-tx bincode.
    */
   priorityTip?: bigint;
+  /**
+   * Optional declared gas limit (u64). Omitted / `0` = network default budget. Only on contract calls,
+   * deploys and batches, on networks that support it (`gas_limit_supported` from simulate). Signed with
+   * `BOING_TX_GAS`; appended after the tip in the signed-tx bincode. The sender then needs the fee for
+   * this much gas in its balance instead of the fee for the whole per-call budget.
+   */
+  gasLimit?: bigint;
 }
 
 export interface SignedTransaction {

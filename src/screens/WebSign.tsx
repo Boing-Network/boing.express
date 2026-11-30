@@ -17,6 +17,7 @@ import {
   type TransactionApprovalDetail,
 } from '../boing/dappTxRequest';
 import { buildSignedTransactionHex, signingChainIdForRpc } from '../boing/signing';
+import { withEstimatedGasLimit } from '../boing/gasLimit';
 import { approvalAmountContext } from '../boing/approvalAmounts';
 import { applyChosenTip, planTip, type TipPlan } from '../boing/tipPlan';
 import { FeeChooserState, LockedTip } from '../components/FeeChooser';
@@ -256,7 +257,10 @@ export function WebSign() {
         return signed.startsWith('0x') ? signed : `0x${signed}`;
       };
       // A speed picked here applies only when the dApp set no tip itself.
-      const finalTx = tipPlan ? applyChosenTip(tx, tipPlan, chosenTip) : tx;
+      const tippedTx = tipPlan ? applyChosenTip(tx, tipPlan, chosenTip) : tx;
+      // VM txs: declare an estimated gas limit where supported, so the up-front balance check only
+      // reserves the fee for what the tx needs (a dApp-provided gas_limit is kept).
+      const finalTx = chainId == null ? tippedTx : await withEstimatedGasLimit(network.config.rpcUrl, tippedTx);
       const hex = await signWith(finalTx);
       if (req.method === 'boing_signTransaction') {
         respond(req, { result: hex }, 'Transaction signed. You can return to the app.');
