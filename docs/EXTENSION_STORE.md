@@ -217,6 +217,14 @@ Publish path: bump is already in `manifest.base.json` → `pnpm run publish:exte
 
 Publish path: bump is already in `manifest.base.json` → `pnpm run publish:extension` (draft by default; run by hand with your own Chrome Web Store credentials, never from CI).
 
+### What's new for 0.1.27 (Chrome Web Store / release zip)
+
+- **Declared per-transaction gas limit** - contract calls, deploys and batches now estimate a gas limit and sign it into the transaction, so the up-front balance check only reserves what the transaction needs instead of the full per-call ceiling.
+- Includes `5c2dec4` (#36).
+- `EXTENSION_RELEASE_VERSION` in `src/constants/chromeExtension.ts` stays on 0.1.26 until the `extension-v0.1.27` GitHub release exists, so the site's download links keep working.
+
+Publish path: bump is already in `manifest.base.json` → `pnpm run publish:extension` (draft by default; run by hand with your own Chrome Web Store credentials, never from CI).
+
 ---
 
 ## Part 3: References
