@@ -10,7 +10,7 @@
  *   boing_simulateTransaction — params: [hexSignedTx]; forwards to node RPC (no extra signing). Connected origin required.
  *   boing_simulateContractCall — params: [contractHex, calldataHex, senderHex?, atBlock?]; unsigned contract_call dry-run per RPC-API-SPEC. Connected origin required. If senderHex is omitted, the active vault account is sent as the third RPC param when available.
  *   boing_listDexPools / boing_listDexTokens / boing_getDexToken — L1 DEX discovery; params mirror boing-sdk (single object in params array). Connected origin required. See docs/BOING-EXPRESS-WALLET.md.
- *   boing_getCapabilities - { version, features }, answered in the page; features has 'nativeValue' when contract calls may carry `value` (0.1.19+), 'priorityTip' when `priority_tip` is signed (0.1.21+), and 'putBlobSession' when `boing_requestPutBlobSession` is available (0.1.22+). Also exposed as provider.version / provider.features.
+ *   boing_getCapabilities - { version, features }, answered in the page; features has 'nativeValue' when contract calls may carry `value` (0.1.19+), 'priorityTip' when `priority_tip` is signed (0.1.21+), 'putBlobSession' when `boing_requestPutBlobSession` is available (0.1.22+), and 'nativeVesting' when `vesting_create` / `vesting_claim` can be signed (0.1.28+). Also exposed as provider.version / provider.features.
  *   boing_requestPutBlobSession — one approval covering many subsequent put_blob sends (params: [{ maxBlobs, maxTotalBytes?, maxBytesPerBlob?, ttlMs? }]).
  *   boing_getPutBlobSession / boing_endPutBlobSession — inspect or clear the origin's PutBlob publish session.
  *   boing_chainId           — current chain (0x1b01 testnet, 0x1b02 mainnet)
@@ -27,6 +27,7 @@ const BOING_EXPRESS_FEATURES: readonly string[] = Object.freeze([
   'nativeValue',
   'priorityTip',
   'putBlobSession',
+  'nativeVesting',
 ]);
 
 const BOING_PROVIDER_SOURCE = 'boing-inpage';

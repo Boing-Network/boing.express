@@ -3,8 +3,14 @@
  * Used when the wallet builds native txs or when a dApp omits `access_list`.
  */
 
+import { blake3 } from '@noble/hashes/blake3.js';
 import type { AccountId, AccessList, Payload } from './types';
 import { accountIdFromHex, accountIdToHex } from './types';
+
+/** Keyless account holding all locked vesting balances: `blake3("BOING_VESTING_ESCROW_V1")`. */
+export function vestingEscrowAccount(): AccountId {
+  return blake3(new TextEncoder().encode('BOING_VESTING_ESCROW_V1'));
+}
 
 export function emptyAccessList(): AccessList {
   return { read: [], write: [] };
@@ -22,6 +28,11 @@ export function suggestedAccessList(sender: AccountId, payload: Payload): Access
       const seen = new Set([accountIdToHex(sender).toLowerCase()]);
       for (const c of payload.calls) pushUniqueAccount(ids, seen, c.kind === 'transfer' ? c.to : c.contract);
       return { read: [...ids], write: [...ids] };
+    }
+    case 'vesting_create':
+    case 'vesting_claim': {
+      const escrow = vestingEscrowAccount();
+      return { read: [sender, escrow], write: [sender, escrow] };
     }
     case 'bond':
     case 'unbond':
