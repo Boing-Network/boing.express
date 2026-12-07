@@ -225,6 +225,14 @@ Publish path: bump is already in `manifest.base.json` → `pnpm run publish:exte
 
 Publish path: bump is already in `manifest.base.json` → `pnpm run publish:extension` (draft by default; run by hand with your own Chrome Web Store credentials, never from CI).
 
+### What's new for 0.1.28 (Chrome Web Store / release zip)
+
+- **Native vesting** - dApps can ask the wallet to sign `vesting_claim` (release unlocked BOING from a vesting schedule) and `vesting_create` (lock BOING for someone on a schedule). The approval window spells out the schedule and warns that it cannot be cancelled. New capability flag `nativeVesting`. Used by the Vesting page on boing.finance for quest rewards.
+- Includes `7b1d05d` (#39).
+- `EXTENSION_RELEASE_VERSION` in `src/constants/chromeExtension.ts` stays on 0.1.27 until the `extension-v0.1.28` GitHub release exists, so the site's download links keep working.
+
+Publish path: bump is already in `manifest.base.json` → `pnpm run publish:extension` (draft by default; run by hand with your own Chrome Web Store credentials, never from CI).
+
 ---
 
 ## Part 3: References
