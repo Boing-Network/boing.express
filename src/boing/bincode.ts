@@ -33,6 +33,11 @@ const VARIANT_NAME_RELEASE = 19;
 const VARIANT_CONTRACT_CALL_WITH_VALUE = 20;
 /** Rust `TransactionPayload::PutBlob` (L1 media blobs). */
 const VARIANT_PUT_BLOB = 21;
+/** Rust `TransactionPayload::VestingCreate / VestingClaim` (native vesting). */
+const VARIANT_VESTING_CREATE = 44;
+const VARIANT_VESTING_CLAIM = 45;
+/** Rust `VESTING_MAX_PERIODS`. */
+export const VESTING_MAX_PERIODS = 1_200;
 /** Rust `BlobRetention` discriminants. */
 const BLOB_RETENTION_PRUNABLE = 0;
 const BLOB_RETENTION_FOREVER = 1;
@@ -259,6 +264,24 @@ export function encodePayload(p: Payload): Uint8Array {
       ]);
     case 'name_release':
       return concatBytes([enumTag(VARIANT_NAME_RELEASE), encodeString(p.name)]);
+    case 'vesting_create': {
+      if (p.amount <= 0n) throw new Error('vesting amount must be > 0');
+      if (!Number.isInteger(p.period_count) || p.period_count < 1 || p.period_count > VESTING_MAX_PERIODS) {
+        throw new Error(`period_count must be 1..=${VESTING_MAX_PERIODS}`);
+      }
+      const count = new Uint8Array(4);
+      writeU32LE(count, 0, p.period_count);
+      return concatBytes([
+        enumTag(VARIANT_VESTING_CREATE),
+        need32(p.beneficiary, 'beneficiary'),
+        u128Bytes(p.amount, 'amount'),
+        u64Bytes(p.first_unlock_time, 'first_unlock_time'),
+        u64Bytes(p.period_secs, 'period_secs'),
+        count,
+      ]);
+    }
+    case 'vesting_claim':
+      return concatBytes([enumTag(VARIANT_VESTING_CLAIM), u64Bytes(p.schedule_id, 'schedule_id')]);
     case 'put_blob': {
       const retention =
         p.retention.kind === 'forever'

@@ -53,6 +53,21 @@ export type Payload =
   | { kind: 'name_set_target'; name: string; target: AccountId }
   | { kind: 'name_set_primary'; name: string | null }
   | { kind: 'name_release'; name: string }
+  /**
+   * Rust `VestingCreate` (index 44): lock `amount` of the sender's BOING for `beneficiary`, released in
+   * `period_count` equal steps from `first_unlock_time` (unix seconds), one every `period_secs`.
+   * Cannot be cancelled by anyone. See boing.network docs/BOING-NATIVE-VESTING.md.
+   */
+  | {
+      kind: 'vesting_create';
+      beneficiary: AccountId;
+      amount: bigint;
+      first_unlock_time: bigint;
+      period_secs: bigint;
+      period_count: number;
+    }
+  /** Rust `VestingClaim` (index 45): the beneficiary releases everything unlocked so far. */
+  | { kind: 'vesting_claim'; schedule_id: bigint }
   /** Rust `PutBlob` (index 21) — L1 media blob publish. */
   | {
       kind: 'put_blob';

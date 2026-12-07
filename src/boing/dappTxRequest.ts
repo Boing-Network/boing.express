@@ -220,6 +220,38 @@ export function batchCallsFromDappJson(raw: unknown, sender: AccountId): BatchCa
   });
 }
 
+/** Average month in seconds (Rust `VESTING_MONTH_SECS`). */
+const VESTING_MONTH_SECS = 2_629_746n;
+const DAY_SECS = 86_400n;
+
+function utcDate(secs: bigint): string {
+  const ms = Number(secs) * 1000;
+  if (!Number.isFinite(ms)) return secs.toString();
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? secs.toString() : d.toISOString().replace('T', ' ').replace(/:\d\d\.\d{3}Z$/, ' UTC');
+}
+
+/** "6 monthly steps", "30 daily steps", "one release", "4 steps every 3600 s". */
+export function vestingStepsPhrase(periodCount: number, periodSecs: bigint): string {
+  if (periodCount === 1) return 'one release';
+  const unit =
+    periodSecs === VESTING_MONTH_SECS
+      ? 'monthly '
+      : periodSecs === DAY_SECS
+        ? 'daily '
+        : periodSecs === DAY_SECS * 7n
+          ? 'weekly '
+          : '';
+  return unit ? `${periodCount} ${unit}steps` : `${periodCount} steps every ${periodSecs.toString()} s`;
+}
+
+/** Parse a non-negative integer that fits in u64 (number or decimal / 0x string). */
+function parseU64Field(s: unknown, field: string): bigint {
+  const v = parseU128String(s, field);
+  if (v >= 1n << 64n) throw new Error(`${field} must fit in u64`);
+  return v;
+}
+
 export type ApprovalDetailOptions = {
   /** Optional dApp-supplied intent string (`display` / `description` on the tx JSON). */
   display?: string;
@@ -312,6 +344,15 @@ export function transactionSummary(tx: Transaction, ctx?: NativeAmountContext, o
       body = `Boing tx | From ${from} | Nonce ${n} | ${namePayloadSummary(p)}${
         p.kind === 'name_register' || p.kind === 'name_renew' ? ` | rent ${rentFor(p.name, p.years).toString()} BOING (burned)` : ''
       }`;
+      break;
+    case 'vesting_create':
+      body = `Boing tx | From ${from} | Nonce ${n} | Lock ${formatNativeBoing(p.amount, d)} in vesting for ${formatAddress(
+        p.beneficiary,
+        true
+      )} (${vestingStepsPhrase(p.period_count, p.period_secs)} from ${utcDate(p.first_unlock_time)}, cannot be cancelled)`;
+      break;
+    case 'vesting_claim':
+      body = `Boing tx | From ${from} | Nonce ${n} | Claim unlocked BOING from vesting schedule #${p.schedule_id.toString()}`;
       break;
     case 'put_blob': {
       const ret =
@@ -546,6 +587,29 @@ export function buildTransactionApprovalDetail(
       }
       rows.push(accessListSummary(tx));
       break;
+    case 'vesting_create': {
+      rows.push({ label: 'Operation', value: 'Lock BOING in vesting' });
+      rows.push({ label: 'Beneficiary', value: formatAddress(p.beneficiary, true) });
+      rows.push(...nativeAmountRows('Amount locked', p.amount, d));
+      rows.push({ label: 'Release', value: vestingStepsPhrase(p.period_count, p.period_secs) });
+      rows.push({ label: 'First unlock', value: utcDate(p.first_unlock_time) });
+      if (p.period_count > 1) {
+        const end = p.first_unlock_time + p.period_secs * BigInt(p.period_count - 1);
+        rows.push({ label: 'Fully unlocked', value: utcDate(end) });
+      }
+      rows.push({
+        label: 'Warning',
+        value: 'Nobody can cancel or change this schedule, including you. Only the beneficiary can claim it.',
+      });
+      rows.push(accessListSummary(tx));
+      break;
+    }
+    case 'vesting_claim':
+      rows.push({ label: 'Operation', value: 'Claim vested BOING' });
+      rows.push({ label: 'Schedule', value: `#${p.schedule_id.toString()}` });
+      rows.push({ label: 'Effect', value: 'Moves everything unlocked and not yet claimed to your balance' });
+      rows.push(accessListSummary(tx));
+      break;
     case 'put_blob':
       rows.push({ label: 'Operation', value: 'Put media blob (L1)' });
       rows.push({
@@ -703,6 +767,32 @@ export function transactionFromDappJson(
     }
     case 'batch': {
       payload = { kind: 'batch', calls: batchCallsFromDappJson(o.calls ?? o.steps, sender) };
+      break;
+    }
+    case 'vesting_create':
+    case 'vestingCreate': {
+      const beneficiary = accountIdFromHex(String(o.beneficiary ?? o.to ?? ''));
+      const amount = parseU128String(o.amount, 'amount');
+      if (amount === 0n) throw new Error('vesting_create amount must be > 0');
+      const first_unlock_time = parseU64Field(o.first_unlock_time ?? o.firstUnlockTime, 'first_unlock_time');
+      const period_secs = parseU64Field(o.period_secs ?? o.periodSecs ?? 0, 'period_secs');
+      const pcRaw = o.period_count ?? o.periodCount;
+      const period_count = Number(pcRaw);
+      if (!Number.isInteger(period_count) || period_count < 1 || period_count > 1200) {
+        throw new Error('vesting_create period_count must be an integer 1-1200');
+      }
+      if (period_count > 1 && period_secs === 0n) throw new Error('vesting_create period_secs must be > 0 when period_count > 1');
+      if (accountIdToHex(beneficiary).toLowerCase() === accountIdToHex(new Uint8Array(32)).toLowerCase()) {
+        throw new Error('vesting_create beneficiary must not be the zero account');
+      }
+      payload = { kind: 'vesting_create', beneficiary, amount, first_unlock_time, period_secs, period_count };
+      break;
+    }
+    case 'vesting_claim':
+    case 'vestingClaim': {
+      const schedule_id = parseU64Field(o.schedule_id ?? o.scheduleId, 'schedule_id');
+      if (schedule_id === 0n) throw new Error('vesting_claim schedule_id must be >= 1');
+      payload = { kind: 'vesting_claim', schedule_id };
       break;
     }
     case 'put_blob':

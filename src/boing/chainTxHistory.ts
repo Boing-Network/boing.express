@@ -17,7 +17,17 @@ export interface ChainTxRow {
   nonce: number;
   direction: 'in' | 'out';
   /** `value`: native BOING sent with a contract call (ledger units; nodes from testnet-v0.1.18). */
-  payload: { kind: string; to?: string; amount?: string; contract?: string; node_id?: string; value?: string; steps?: ChainTxStep[] };
+  payload: {
+    kind: string;
+    to?: string;
+    amount?: string;
+    contract?: string;
+    node_id?: string;
+    value?: string;
+    steps?: ChainTxStep[];
+    beneficiary?: string;
+    schedule_id?: number;
+  };
   success: boolean | null;
   error: string | null;
 }
@@ -134,6 +144,16 @@ export function chainRowToDisplay(row: ChainTxRow, decimalsOrAt: number | ((heig
       break;
     case 'claim_unbond':
       label = 'Claim unbond';
+      break;
+    case 'vesting_create':
+      label = out ? 'Lock in vesting' : 'Vesting received';
+      summary = out
+        ? `${formatBoingAmount(p.amount, decimals)} BOING for ${short(p.beneficiary)}`
+        : `${formatBoingAmount(p.amount, decimals)} BOING from ${short(row.sender)}`;
+      break;
+    case 'vesting_claim':
+      label = 'Claim vesting';
+      summary = p.schedule_id != null ? `Schedule #${p.schedule_id}` : '';
       break;
     case 'validator_register':
       label = 'Register validator';

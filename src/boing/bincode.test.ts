@@ -76,3 +76,36 @@ describe('bincode vs Rust boing-primitives (see crates/boing-primitives/examples
     expect(transactionIdFromTransaction(tx)).toMatch(/^0x[0-9a-f]{64}$/);
   });
 });
+
+describe('native vesting payloads (golden vectors from boing-sdk tests/bincode.test.ts)', () => {
+  it('encodes VestingCreate (variant 44)', () => {
+    const p = encodePayload({
+      kind: 'vesting_create',
+      beneficiary: new Uint8Array(32).fill(4),
+      amount: 360_000n * 10n ** 18n,
+      first_unlock_time: 1_800_000_000n,
+      period_secs: 2_629_746n,
+      period_count: 36,
+    });
+    expect(toHex(p)).toBe(
+      '2c000000040404040404040404040404040404040404040404040404040404040404040400000011415e9ca33b4c00000000000000d2496b00000000722028000000000024000000'
+    );
+  });
+
+  it('encodes VestingClaim (variant 45)', () => {
+    expect(toHex(encodePayload({ kind: 'vesting_claim', schedule_id: 7n }))).toBe('2d0000000700000000000000');
+  });
+
+  it('rejects a zero period_count', () => {
+    expect(() =>
+      encodePayload({
+        kind: 'vesting_create',
+        beneficiary: new Uint8Array(32).fill(4),
+        amount: 1n,
+        first_unlock_time: 0n,
+        period_secs: 0n,
+        period_count: 0,
+      })
+    ).toThrow(/period_count/);
+  });
+});
