@@ -1,5 +1,5 @@
 /**
- * Boing reference fungible token (v1 and v2 templates; also the secured template / LP share token):
+ * Boing reference fungible token (v1, v2, v4 and hashed-key v5 templates; also wBOING, the secured template and the LP share token):
  * transfer calldata, balance reads, and a send helper that keeps the v1 self-transfer guard.
  * Layout mirrors boing-sdk `referenceToken.ts` / `boingToken.ts` (docs/BOING-REFERENCE-TOKEN.md).
  */
@@ -9,6 +9,8 @@ import { accountIdFromHex, accountIdToHex } from './types';
 import { isReferenceSelfTransferCalldata, SELF_TRANSFER_REFUSED } from './dappTxRequest';
 import { normalizeHex64 } from './referenceNft';
 import * as rpc from './rpc';
+import { fungibleBalanceLayoutOfKind, hashedBalanceStorageKey, hashedTemplateKindOfContract } from './hashedTemplates';
+import type { FungibleBalanceLayout } from './hashedTemplates';
 import type { NetworkAdapter } from '../networks/types';
 
 /** Selector low byte of reference `transfer(to, amount)` (same in v1 and v2). */
@@ -48,7 +50,7 @@ export function encodeReferenceFungibleTransferCalldata(toHex: string, amount: b
   return out;
 }
 
-/** `boing_getContractStorage` key (64 hex, no 0x) of `holder`'s balance. */
+/** `boing_getContractStorage` key (64 hex, no 0x) of `holder`'s balance in the older XOR-keyed templates. */
 export function referenceFungibleBalanceStorageKey(holderHex: string): string {
   const h = hex64ToBytes(holderHex);
   for (let i = 0; i < 32; i++) h[i] = h[i]! ^ BALANCE_XOR[i]!;
@@ -72,12 +74,26 @@ export function decodeReferenceFungibleBalanceWord(word: unknown): bigint {
   return v;
 }
 
+/** Balance key of `holder` for a token with the given storage layout. */
+export function fungibleBalanceStorageKeyForLayout(layout: FungibleBalanceLayout, holderHex: string): string {
+  return layout.kind === 'hashed'
+    ? hashedBalanceStorageKey(layout.tag, normalizeHex64(holderHex))
+    : referenceFungibleBalanceStorageKey(holderHex);
+}
+
+/**
+ * Read `holder`'s balance. The token's installed code decides the key: fungible v5, wBOING v2, secured v3
+ * and LP share v3 use hashed keys; every older template uses the XOR key.
+ */
 export async function fetchReferenceFungibleBalance(
   rpcUrl: string,
   tokenHex: string,
   holderHex: string
 ): Promise<bigint> {
-  const word = await rpc.getContractStorage(rpcUrl, normalizeHex64(tokenHex), referenceFungibleBalanceStorageKey(holderHex));
+  const token = normalizeHex64(tokenHex);
+  const kind = await hashedTemplateKindOfContract(rpcUrl, token);
+  const layout = fungibleBalanceLayoutOfKind(kind);
+  const word = await rpc.getContractStorage(rpcUrl, token, fungibleBalanceStorageKeyForLayout(layout, holderHex));
   return decodeReferenceFungibleBalanceWord(word);
 }
 

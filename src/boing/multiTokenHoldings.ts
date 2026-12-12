@@ -18,6 +18,7 @@ import {
   multiTokenSupplyStorageKey,
   multiTokenWordFromStorage,
 } from './referenceMultiToken';
+import { hashedTemplateKindOfCode, multiTokenV2BalanceStorageKey } from './hashedTemplates';
 import { calldataBytesFromRpc } from './referenceNft';
 import {
   addMultiTokenWatchEntries,
@@ -41,22 +42,41 @@ export interface MultiTokenHolding {
   error?: string;
 }
 
-const codeCache = new Map<string, boolean>();
+/** Storage layout of a reference multi-token: v1 (XOR balance keys) or v2 (hashed balance keys). */
+export type MultiTokenLayout = 'v1' | 'v2';
 
-/** True when the contract's installed code is the pinned reference multi-token runtime (cached per session). */
-export async function isReferenceMultiTokenContract(rpcUrl: string, contractHex: string): Promise<boolean> {
+/** Layout of installed `codeHex`, or null when it is not a reference multi-token. */
+export function multiTokenLayoutOfCode(codeHex: string | null | undefined): MultiTokenLayout | null {
+  if (isReferenceMultiTokenBytecode(codeHex)) return 'v1';
+  const kind = hashedTemplateKindOfCode(codeHex);
+  return kind === 'multiTokenV2' || kind === 'soulboundItemsV2' ? 'v2' : null;
+}
+
+/** Balance key for `owner`'s `itemId` in a multi-token with the given layout. */
+export function multiTokenBalanceStorageKeyForLayout(layout: MultiTokenLayout, ownerHex: string, itemId: bigint): string {
+  return layout === 'v2' ? multiTokenV2BalanceStorageKey(mtHex32(ownerHex), itemId) : multiTokenBalanceStorageKey(ownerHex, itemId);
+}
+
+const codeCache = new Map<string, MultiTokenLayout | null>();
+
+/** Reference multi-token layout of the contract's installed code (cached per session; null if not one). */
+export async function multiTokenLayoutOfContract(rpcUrl: string, contractHex: string): Promise<MultiTokenLayout | null> {
   const c = mtHex32(contractHex);
   const key = `${rpcUrl}|${c}`;
-  const hit = codeCache.get(key);
-  if (hit != null) return hit;
+  if (codeCache.has(key)) return codeCache.get(key) ?? null;
   try {
     const res = await rpc.rpcCall<unknown>(rpcUrl, 'boing_getContractCode', [`0x${c}`]);
-    const ok = isReferenceMultiTokenBytecode(contractCodeHexFromRpc(res));
-    codeCache.set(key, ok);
-    return ok;
+    const layout = multiTokenLayoutOfCode(contractCodeHexFromRpc(res));
+    codeCache.set(key, layout);
+    return layout;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** True when the contract's installed code is a pinned reference multi-token runtime, v1 or v2 (cached per session). */
+export async function isReferenceMultiTokenContract(rpcUrl: string, contractHex: string): Promise<boolean> {
+  return (await multiTokenLayoutOfContract(rpcUrl, contractHex)) != null;
 }
 
 export async function probeMultiTokenHolding(
@@ -67,8 +87,10 @@ export async function probeMultiTokenHolding(
   const contractHex = mtHex32(entry.contractHex);
   const itemId = BigInt(entry.itemId);
   try {
+    // An unrecognised contract is read with the v1 key, as before.
+    const layout = (await multiTokenLayoutOfContract(rpcUrl, contractHex)) ?? 'v1';
     const [bal, sup, meta] = await Promise.all([
-      rpc.getContractStorage(rpcUrl, contractHex, multiTokenBalanceStorageKey(ownerHex, itemId)),
+      rpc.getContractStorage(rpcUrl, contractHex, multiTokenBalanceStorageKeyForLayout(layout, ownerHex, itemId)),
       rpc.getContractStorage(rpcUrl, contractHex, multiTokenSupplyStorageKey(itemId)),
       rpc.getContractStorage(rpcUrl, contractHex, multiTokenMetadataStorageKey(itemId)),
     ]);

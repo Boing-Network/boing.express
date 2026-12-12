@@ -1,5 +1,6 @@
 /**
- * Resolve reference NFT ownership via `boing_getContractStorage` + owner XOR key.
+ * Resolve reference NFT ownership via `boing_getContractStorage`: the owner XOR key for collections up
+ * to v4, and the hashed owner key for v5 (detected by installed code).
  */
 
 import type { AccountId } from './types';
@@ -13,6 +14,11 @@ import {
   referenceNftOwnerStorageKey,
 } from './referenceNft';
 import type { NftWatchEntry } from '../storage/nftWatchlist';
+import {
+  hashedTemplateKindOfContract,
+  referenceNftV5MetadataStorageKey,
+  referenceNftV5OwnerStorageKey,
+} from './hashedTemplates';
 
 export interface NftHoldingStatus {
   collectionHex: string;
@@ -36,9 +42,10 @@ export async function probeNftHolding(
 ): Promise<NftHoldingStatus> {
   const collection = normalizeHex64(collectionHex);
   const tokenId = normalizeHex64(tokenIdHex);
-  const ownerKey = referenceNftOwnerStorageKey(tokenId);
-  const metaKey = referenceNftMetadataStorageKey(tokenId);
   try {
+    const v5 = (await hashedTemplateKindOfContract(rpcUrl, collection)) === 'referenceNftV5';
+    const ownerKey = v5 ? referenceNftV5OwnerStorageKey(tokenId) : referenceNftOwnerStorageKey(tokenId);
+    const metaKey = v5 ? referenceNftV5MetadataStorageKey(tokenId) : referenceNftMetadataStorageKey(tokenId);
     const [ownerWord, metaWord] = await Promise.all([
       rpc.getContractStorage(rpcUrl, collection, ownerKey),
       rpc.getContractStorage(rpcUrl, collection, metaKey),

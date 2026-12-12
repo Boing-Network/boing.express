@@ -7,6 +7,7 @@ vi.mock('../src/boing/rpc', () => ({
   getDexToken: vi.fn(),
   chainHeight: vi.fn(),
   getBlockByHeight: vi.fn(),
+  rpcCall: vi.fn(),
 }));
 
 vi.mock('../src/boing/fungibleDeployCandidates', () => ({
@@ -21,6 +22,7 @@ vi.mock('../src/boing/fungibleDeployCandidates', () => ({
 import * as rpc from '../src/boing/rpc';
 import { clearTokenHoldingsCache, loadTokenHoldings, parseEnvTokenCandidates } from '../src/boing/tokenHoldings';
 import { collectFungibleDeployCandidates } from '../src/boing/fungibleDeployCandidates';
+import { clearHashedTemplateCache } from '../src/boing/hashedTemplates';
 
 const ME = 'aa'.repeat(32);
 const T1 = '01'.repeat(32);
@@ -30,6 +32,9 @@ const T4 = '04'.repeat(32);
 
 beforeEach(() => {
   clearTokenHoldingsCache();
+  clearHashedTemplateCache();
+  // boing_getContractCode: no hashed-key template, so balances use the XOR key.
+  vi.mocked(rpc.rpcCall).mockResolvedValue(null);
   vi.mocked(rpc.listDexPools).mockResolvedValue({ pools: [], nextCursor: null });
   vi.mocked(collectFungibleDeployCandidates).mockResolvedValue({
     candidates: [],

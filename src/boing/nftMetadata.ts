@@ -10,6 +10,7 @@ import {
   referenceNftMetadataStorageKey,
 } from './referenceNft';
 import * as rpc from './rpc';
+import { hashedTemplateKindOfContract, referenceNftV5MetadataStorageKey } from './hashedTemplates';
 
 const MAX_URL = 2048;
 const IMAGE_KEYS = [
@@ -267,7 +268,8 @@ export async function loadNftMetadataHash(
 ): Promise<string | null> {
   const collection = normalizeHex64(collectionHex);
   const tokenId = normalizeHex64(tokenIdHex);
-  const key = referenceNftMetadataStorageKey(tokenId);
+  const v5 = (await hashedTemplateKindOfContract(rpcUrl, collection)) === 'referenceNftV5';
+  const key = v5 ? referenceNftV5MetadataStorageKey(tokenId) : referenceNftMetadataStorageKey(tokenId);
   const word = await rpc.getContractStorage(rpcUrl, collection, key);
   const hex = contractStorageWordToHex64(word);
   return isZeroStorageWordHex64(hex) ? null : hex;
