@@ -9,6 +9,8 @@ describe('nftHoldings', () => {
     const ownerHex = '11'.repeat(32);
     const collection = '22'.repeat(32);
     const tokenId = referenceNftTokenIdWordFromU64(1);
+    // Not a v5 collection: the owner XOR key applies.
+    vi.spyOn(rpc, 'rpcCall').mockResolvedValue(null);
     vi.spyOn(rpc, 'getContractStorage').mockImplementation(async (_url, _c, key) => {
       const ownerKey = referenceNftOwnerStorageKey(tokenId);
       if (key.replace(/^0x/i, '').toLowerCase() === ownerKey) {
