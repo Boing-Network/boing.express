@@ -3,7 +3,7 @@
  * Must match crates/boing-primitives (TransactionPayload order and SignedTransaction layout).
  */
 
-import type { Payload, AccessList, Transaction, SignedTransaction } from './types';
+import type { Payload, AccessList, Transaction, SignedTransaction, MultisigAction } from './types';
 import { blake3 } from '@noble/hashes/blake3.js';
 
 const VARIANT_TRANSFER = 0;
@@ -36,6 +36,14 @@ const VARIANT_PUT_BLOB = 21;
 /** Rust `TransactionPayload::VestingCreate / VestingClaim` (native vesting). */
 const VARIANT_VESTING_CREATE = 44;
 const VARIANT_VESTING_CLAIM = 45;
+/** Rust `TransactionPayload::MultisigCreate / MultisigPropose / MultisigApprove` (native multisig). */
+const VARIANT_MULTISIG_CREATE = 46;
+const VARIANT_MULTISIG_PROPOSE = 47;
+const VARIANT_MULTISIG_APPROVE = 48;
+/** Rust `MULTISIG_MAX_OWNERS` (approvals are a 16-bit bitmap). */
+export const MULTISIG_MAX_OWNERS = 16;
+/** Rust `MULTISIG_MAX_PROPOSAL_LIFETIME_SECS` (90 days). */
+export const MULTISIG_MAX_PROPOSAL_LIFETIME_SECS = 90n * 86_400n;
 /** Rust `VESTING_MAX_PERIODS`. */
 export const VESTING_MAX_PERIODS = 1_200;
 /** Rust `BlobRetention` discriminants. */
@@ -141,6 +149,46 @@ function enumTag(tag: number): Uint8Array {
   const b = new Uint8Array(4);
   writeU32LE(b, 0, tag);
   return b;
+}
+
+/** Throws unless `owners` is 1..=16 distinct 32-byte ids and `threshold` is 1..=owners.length (Rust rules). */
+export function checkMultisigOwners(owners: Uint8Array[], threshold: number): void {
+  if (owners.length < 1 || owners.length > MULTISIG_MAX_OWNERS) {
+    throw new Error(`multisig needs 1 to ${MULTISIG_MAX_OWNERS} owners`);
+  }
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > owners.length) {
+    throw new Error('multisig threshold must be between 1 and the number of owners');
+  }
+  const seen = new Set<string>();
+  for (const o of owners) {
+    need32(o, 'multisig owner');
+    const k = Array.from(o).join(',');
+    if (seen.has(k)) throw new Error('multisig owners must be distinct');
+    seen.add(k);
+  }
+}
+
+/** Vec<AccountId>: u64 LE length + 32 bytes each. */
+function encodeAccountVec(ids: Uint8Array[]): Uint8Array {
+  const hdr = new Uint8Array(8);
+  writeU64LE(hdr, 0, BigInt(ids.length));
+  return concatBytes([hdr, ...ids.map((i) => need32(i, 'account'))]);
+}
+
+/** Rust `MultisigAction` (u32 variant + fields). */
+export function encodeMultisigAction(a: MultisigAction): Uint8Array {
+  switch (a.kind) {
+    case 'transfer':
+      if (a.amount <= 0n) throw new Error('multisig transfer amount must be > 0');
+      return concatBytes([enumTag(0), need32(a.to, 'to'), u128Bytes(a.amount, 'amount')]);
+    case 'set_owners':
+      checkMultisigOwners(a.owners, a.threshold);
+      return concatBytes([enumTag(1), encodeAccountVec(a.owners), new Uint8Array([a.threshold])]);
+    default: {
+      const _e: never = a;
+      return _e;
+    }
+  }
 }
 
 /** Encode TransactionPayload (u32 variant index + fields, per Rust enum order). */
@@ -282,6 +330,22 @@ export function encodePayload(p: Payload): Uint8Array {
     }
     case 'vesting_claim':
       return concatBytes([enumTag(VARIANT_VESTING_CLAIM), u64Bytes(p.schedule_id, 'schedule_id')]);
+    case 'multisig_create':
+      checkMultisigOwners(p.owners, p.threshold);
+      return concatBytes([enumTag(VARIANT_MULTISIG_CREATE), encodeAccountVec(p.owners), new Uint8Array([p.threshold])]);
+    case 'multisig_propose':
+      return concatBytes([
+        enumTag(VARIANT_MULTISIG_PROPOSE),
+        need32(p.multisig, 'multisig'),
+        encodeMultisigAction(p.action),
+        u64Bytes(p.expires_at, 'expires_at'),
+      ]);
+    case 'multisig_approve':
+      return concatBytes([
+        enumTag(VARIANT_MULTISIG_APPROVE),
+        need32(p.multisig, 'multisig'),
+        u64Bytes(p.proposal_id, 'proposal_id'),
+      ]);
     case 'put_blob': {
       const retention =
         p.retention.kind === 'forever'

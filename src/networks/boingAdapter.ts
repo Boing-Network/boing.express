@@ -46,7 +46,7 @@ async function signedNativeTx(
     nonce,
     sender,
     payload,
-    access_list: suggestedAccessList(sender, payload),
+    access_list: suggestedAccessList(sender, payload, nonce),
   };
   // VM txs get an estimated gas limit where the network supports it (lower up-front balance check).
   return buildSignedTransactionHexForRpc(rpcUrl, tx, privateKey);

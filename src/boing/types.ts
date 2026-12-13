@@ -68,6 +68,15 @@ export type Payload =
     }
   /** Rust `VestingClaim` (index 45): the beneficiary releases everything unlocked so far. */
   | { kind: 'vesting_claim'; schedule_id: bigint }
+  /**
+   * Rust `MultisigCreate` (index 46): create an M-of-N multisig at `multisig_account(sender, nonce)`.
+   * Off until the network sets an activation height. See boing.network docs/BOING-NATIVE-MULTISIG.md.
+   */
+  | { kind: 'multisig_create'; owners: AccountId[]; threshold: number }
+  /** Rust `MultisigPropose` (index 47): an owner proposes an action (counts as their approval). */
+  | { kind: 'multisig_propose'; multisig: AccountId; action: MultisigAction; expires_at: bigint }
+  /** Rust `MultisigApprove` (index 48): an owner approves; the action runs once approvals reach the threshold. */
+  | { kind: 'multisig_approve'; multisig: AccountId; proposal_id: bigint }
   /** Rust `PutBlob` (index 21) — L1 media blob publish. */
   | {
       kind: 'put_blob';
@@ -75,6 +84,11 @@ export type Payload =
       contentType: string;
       data: Uint8Array;
     };
+
+/** Rust `MultisigAction` (0 = Transfer, 1 = SetOwners). */
+export type MultisigAction =
+  | { kind: 'transfer'; to: AccountId; amount: bigint }
+  | { kind: 'set_owners'; owners: AccountId[]; threshold: number };
 
 /**
  * One step of a `batch` payload (Rust `BatchCall`: 0 = Transfer, 1 = ContractCall, 2 = ContractCallWithValue
