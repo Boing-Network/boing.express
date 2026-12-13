@@ -66,8 +66,10 @@ export async function multiTokenLayoutOfContract(rpcUrl: string, contractHex: st
   if (codeCache.has(key)) return codeCache.get(key) ?? null;
   try {
     const res = await rpc.rpcCall<unknown>(rpcUrl, 'boing_getContractCode', [`0x${c}`]);
-    const layout = multiTokenLayoutOfCode(contractCodeHexFromRpc(res));
-    codeCache.set(key, layout);
+    const code = contractCodeHexFromRpc(res);
+    const layout = multiTokenLayoutOfCode(code);
+    // Don't cache an address without code (not deployed yet, or a lagging RPC node).
+    if (code) codeCache.set(key, layout);
     return layout;
   } catch {
     return null;
