@@ -162,6 +162,8 @@ export function checkMultisigOwners(owners: Uint8Array[], threshold: number): vo
   const seen = new Set<string>();
   for (const o of owners) {
     need32(o, 'multisig owner');
+    // Rust refuses the zero account (and other keyless accounts): nobody could ever approve as it.
+    if (o.every((b) => b === 0)) throw new Error('multisig owner cannot be the zero account');
     const k = Array.from(o).join(',');
     if (seen.has(k)) throw new Error('multisig owners must be distinct');
     seen.add(k);

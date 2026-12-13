@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildTransactionApprovalDetail, transactionSummary } from './dappTxRequest';
-import { multisigPromptContext } from './multisig';
+import { multisigActionConfirmLines, multisigPromptContext, ownerChange } from './multisig';
+import { checkMultisigOwners } from './bincode';
 import type { Transaction } from './types';
 
 // Independent audit 2026-12-13: an approve prompt must show what the proposal runs, from chain state.
@@ -79,5 +80,73 @@ describe('multisig approve prompt', () => {
     await expect(multisigPromptContext('http://rpc.test', approveTx())).rejects.toThrow(/already approved/);
     stubMultisig(null);
     await expect(multisigPromptContext('http://rpc.test', approveTx())).rejects.toThrow(/not found/);
+  });
+});
+
+// Second independent audit 2026-12-13: owner changes, confirm text, and edge cases.
+describe('multisig owner changes and confirm text', () => {
+  const setOwners7 = {
+    ...open7,
+    action: { type: 'set_owners', owners: [hexOf(2), hexOf(ATTACKER)], threshold: 1 },
+  };
+
+  it('shows an owner change as added / removed against the current owners, and flags removing you', async () => {
+    stubMultisig(base([setOwners7]));
+    const tx = approveTx();
+    const ms = await multisigPromptContext('http://rpc.test', tx);
+    const rows = buildTransactionApprovalDetail(tx, undefined, { multisig: ms }).rows;
+    const text = rows.map((r) => `${r.label}: ${r.value}`).join('\n');
+    expect(text).toContain(`Adds owner ${hexOf(ATTACKER)}`);
+    expect(text).toContain(`Removes owner ${hexOf(ME)} (you)`);
+    expect(text).toContain('This removes YOU as an owner');
+    expect(text).toContain('Fewer approvals would be needed afterwards (2 -> 1)');
+  });
+
+  it('does the same for a site asking you to propose an owner change', async () => {
+    stubMultisig(base([]));
+    const tx: Transaction = {
+      nonce: 0n,
+      sender: acct(ME),
+      payload: {
+        kind: 'multisig_propose',
+        multisig: acct(MULTISIG),
+        action: { kind: 'set_owners', owners: [acct(2), acct(ATTACKER)], threshold: 2 },
+        expires_at: 4_000_000_000n,
+      },
+      access_list: { read: [], write: [] },
+    };
+    const ms = await multisigPromptContext('http://rpc.test', tx);
+    const text = buildTransactionApprovalDetail(tx, undefined, { multisig: ms })
+      .rows.map((r) => r.value)
+      .join('\n');
+    expect(text).toContain(`Adds owner ${hexOf(ATTACKER)}`);
+    expect(text).toContain('This removes YOU as an owner');
+  });
+
+  it('never matches a proposal id that only equals after rounding to a JS number', async () => {
+    stubMultisig(base([{ ...open7, id: 9007199254740992 }]));
+    await expect(multisigPromptContext('http://rpc.test', approveTx(9007199254740993n))).rejects.toThrow(/not open/);
+  });
+
+  it('confirm lines give the full recipient and exact amount', () => {
+    const lines = multisigActionConfirmLines({ kind: 'transfer', to: acct(ATTACKER), amount: 1234567n }, { owners: [], threshold: 2 }, 6);
+    expect(lines.join('\n')).toContain(`To ${hexOf(ATTACKER)}`);
+    expect(lines.join('\n')).toContain('1.234567 BOING');
+  });
+
+  it('warns a site-requested create that leaves the signer out of the owners', () => {
+    const tx: Transaction = {
+      nonce: 0n,
+      sender: acct(ME),
+      payload: { kind: 'multisig_create', owners: [acct(2), acct(ATTACKER)], threshold: 1 },
+      access_list: { read: [], write: [] },
+    };
+    const rows = buildTransactionApprovalDetail(tx).rows;
+    expect(rows.some((r) => r.label === 'Warning' && /not one of the owners/.test(r.value))).toBe(true);
+  });
+
+  it('refuses the zero account as an owner (the chain would reject it)', () => {
+    expect(() => checkMultisigOwners([new Uint8Array(32)], 1)).toThrow(/zero account/);
+    expect(ownerChange([hexOf(1)], 1, [hexOf(1)], 1)).toMatchObject({ added: [], removed: [] });
   });
 });

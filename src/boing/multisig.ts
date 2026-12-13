@@ -14,6 +14,7 @@ import { multisigAccountId, suggestedAccessList } from './accessList';
 import { MULTISIG_MAX_PROPOSAL_LIFETIME_SECS } from './bincode';
 import { buildSignedTransactionHex, signingChainIdForRpc } from './signing';
 import { fetchChainTxPage } from './chainTxHistory';
+import { formatNative } from './nativeUnit';
 import type { AccountId, MultisigAction, Payload, Transaction } from './types';
 import { accountIdFromHex, accountIdToHex } from './types';
 
@@ -98,8 +99,20 @@ export function isLastApproval(m: Pick<MultisigJson, 'threshold'>, p: Pick<Multi
  * through `set_owners` are not indexed: they add the multisig by address instead.
  */
 export async function discoverMultisigs(rpcUrl: string, meHex: string, maxPages = 4): Promise<string[]> {
+  return (await discoverMultisigsWithCreator(rpcUrl, meHex, maxPages)).map((d) => d.id);
+}
+
+/** A multisig found in this account's history, with the account that created it. */
+export interface DiscoveredMultisig {
+  id: string;
+  /** Creator (64 hex, no 0x). Anyone can create a multisig that names you as an owner. */
+  creator: string;
+}
+
+/** Like {@link discoverMultisigs}, keeping who created each one. */
+export async function discoverMultisigsWithCreator(rpcUrl: string, meHex: string, maxPages = 4): Promise<DiscoveredMultisig[]> {
   const me = hex0(meHex);
-  const found: string[] = [];
+  const found: DiscoveredMultisig[] = [];
   let cursor: string | null = null;
   for (let i = 0; i < maxPages; i++) {
     const page = await fetchChainTxPage(rpcUrl, me, cursor, 100);
@@ -110,7 +123,7 @@ export async function discoverMultisigs(rpcUrl: string, meHex: string, maxPages 
       if (hex0(row.sender) !== me && !owners.includes(me)) continue;
       try {
         const id = accountIdToHex(multisigAccountId(accountIdFromHex(row.sender), BigInt(row.nonce)));
-        if (!found.includes(id)) found.push(id);
+        if (!found.some((f) => f.id === id)) found.push({ id, creator: hex0(row.sender) });
       } catch {
         // skip malformed row
       }
@@ -162,6 +175,8 @@ export async function sendMultisigPayload(
 export interface MultisigPromptContext {
   threshold: number;
   ownerCount: number;
+  /** Current owners (64 hex, no 0x), so an owner change can be shown as added / removed. */
+  owners?: string[];
   /** The proposal being approved (approve only). */
   proposal?: {
     action: MultisigAction;
@@ -199,10 +214,11 @@ export async function multisigPromptContext(rpcUrl: string, tx: Transaction): Pr
   const me = accountIdToHex(tx.sender);
   if (!isOwner(m, me)) throw new Error('The signing account is not an owner of this multisig.');
   if (p.kind === 'multisig_propose') {
-    return { threshold: m.threshold, ownerCount: m.owners.length, runsNow: m.threshold <= 1 };
+    return { threshold: m.threshold, ownerCount: m.owners.length, owners: m.owners.map(hex0), runsNow: m.threshold <= 1 };
   }
-  const want = Number(p.proposal_id);
-  const prop = m.proposals.find((x) => x.id === want);
+  // Compare as strings: a u64 id above 2^53 must not round onto a different proposal.
+  const want = p.proposal_id.toString();
+  const prop = m.proposals.find((x) => String(x.id) === want);
   if (!prop || prop.status !== 'open') {
     throw new Error(`Proposal #${p.proposal_id.toString()} is not open on this multisig.`);
   }
@@ -210,7 +226,63 @@ export async function multisigPromptContext(rpcUrl: string, tx: Transaction): Pr
   return {
     threshold: m.threshold,
     ownerCount: m.owners.length,
+    owners: m.owners.map(hex0),
     proposal: { action: multisigActionFromJson(prop.action), approvals: prop.approvals, expires_at: prop.expires_at },
     runsNow: isLastApproval(m, prop),
   };
+}
+
+/** How an owner change differs from the current owner set. Hex ids are 64 chars, no 0x. */
+export interface OwnerChange {
+  added: string[];
+  removed: string[];
+  thresholdFrom: number;
+  thresholdTo: number;
+  ownersFrom: number;
+  ownersTo: number;
+}
+
+export function ownerChange(currentOwners: string[], currentThreshold: number, newOwners: string[], newThreshold: number): OwnerChange {
+  const cur = currentOwners.map(hex0);
+  const next = newOwners.map(hex0);
+  return {
+    added: next.filter((o) => !cur.includes(o)),
+    removed: cur.filter((o) => !next.includes(o)),
+    thresholdFrom: currentThreshold,
+    thresholdTo: newThreshold,
+    ownersFrom: cur.length,
+    ownersTo: next.length,
+  };
+}
+
+/** Plain lines describing an owner change, full addresses (signing prompts and the panel's confirm step). */
+export function ownerChangeLines(ch: OwnerChange, meHex?: string): string[] {
+  const me = meHex ? hex0(meHex) : '';
+  const tag = (o: string) => `0x${o}${o === me ? ' (you)' : ''}`;
+  const lines = [`Approvals needed: ${ch.thresholdFrom} of ${ch.ownersFrom} -> ${ch.thresholdTo} of ${ch.ownersTo}`];
+  for (const o of ch.added) lines.push(`Adds owner ${tag(o)}`);
+  for (const o of ch.removed) lines.push(`Removes owner ${tag(o)}`);
+  if (ch.added.length === 0 && ch.removed.length === 0) lines.push('Owners stay the same');
+  lines.push('Voids every other open proposal on this multisig.');
+  return lines;
+}
+
+/**
+ * What the panel's confirm step shows before the owner signs: the full recipient and exact amount,
+ * or the owner change against the current owners. Never shortened, because a look-alike address
+ * that matches only the first and last characters is the easiest way to slip a payout past a co-owner.
+ */
+export function multisigActionConfirmLines(
+  action: MultisigAction,
+  current: Pick<MultisigJson, 'owners' | 'threshold'>,
+  decimals: number,
+  meHex?: string
+): string[] {
+  if (action.kind === 'transfer') {
+    return [`Send ${formatNative(action.amount, decimals, decimals)} BOING from the multisig`, `To 0x${accountIdToHex(action.to)}`];
+  }
+  return ownerChangeLines(
+    ownerChange(current.owners, current.threshold, action.owners.map((o) => accountIdToHex(o)), action.threshold),
+    meHex
+  );
 }

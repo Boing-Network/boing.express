@@ -95,6 +95,13 @@ test.describe('multisig (mocked RPC)', () => {
         };
       },
     });
+    // Confirm steps: record each dialog, and accept unless a step says otherwise.
+    const dialogs: string[] = [];
+    let acceptDialogs = true;
+    page.on('dialog', (d) => {
+      dialogs.push(d.message());
+      void (acceptDialogs ? d.accept() : d.dismiss());
+    });
     await importWallet(page);
     await page.getByTestId('wallet-tab-transfer').click();
     await page.getByTestId('transfer-mode-multisig').click();
@@ -110,6 +117,16 @@ test.describe('multisig (mocked RPC)', () => {
     const shot = process.env.MULTISIG_SCREENSHOT;
     if (shot) await page.screenshot({ path: shot, fullPage: true });
 
+    await expect(page.getByTestId('multisig-created-by-other')).toHaveCount(1);
+
+    // Cancelling the confirm step sends nothing.
+    acceptDialogs = false;
+    await approve.click();
+    await expect.poll(() => dialogs.length).toBe(1);
+    expect(dialogs[0]).toContain('the action runs in this transaction');
+    expect(submitted).toEqual([]);
+    acceptDialogs = true;
+
     await approve.click();
     await expect(page.getByTestId('multisig-ok')).toContainText('Approve and execute proposal #2', { timeout: 30_000 });
     expect(submitted.map(variantOf)).toEqual([48]);
@@ -120,6 +137,7 @@ test.describe('multisig (mocked RPC)', () => {
     await page.getByTestId('multisig-propose-submit').click();
     await expect(page.getByTestId('multisig-ok')).toContainText('Propose sending 7 BOING', { timeout: 30_000 });
     expect(submitted.map(variantOf)).toEqual([48, 47]);
+    expect(dialogs[2]).toContain(`To 0x${B}`);
 
     await page.getByTestId('multisig-new').click();
     await page.getByTestId('multisig-owners').fill(`0x${me}\n0x${B}`);
@@ -127,6 +145,8 @@ test.describe('multisig (mocked RPC)', () => {
     await page.getByTestId('multisig-create').click();
     await expect(page.getByTestId('multisig-ok')).toContainText('Create 2-of-2 multisig', { timeout: 30_000 });
     expect(submitted.map(variantOf)).toEqual([48, 47, 46]);
+    expect(dialogs[3]).toContain('Create a 2-of-2 multisig?');
+    expect(dialogs[3]).toContain(`0x${B}`);
   });
 
   test('says when multisig is off on the network', async ({ context, page }) => {

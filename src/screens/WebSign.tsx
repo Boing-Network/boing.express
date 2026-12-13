@@ -275,7 +275,10 @@ export function WebSign() {
       const explicitNonce = requested?.nonce !== undefined && requested?.nonce !== null && String(requested.nonce).trim() !== '';
       // The approval can sit open for a while: for a wallet-chosen nonce, sign with the account's current
       // nonce at send time, and re-sign once if the node says `stale_nonce`. A dApp-pinned nonce is sent as-is.
-      const sent = explicitNonce
+      // multisig_create: the new account id depends on the nonce, and the approval showed the id for
+      // this exact nonce. Never re-sign it with another one (funds sent to the shown id would be lost).
+      const pinNonce = explicitNonce || finalTx.payload.kind === 'multisig_create';
+      const sent = pinNonce
         ? await network.submitTransaction(hex)
         : await buildAndSubmit(network, accountId, (nonce) => signWith({ ...finalTx, nonce }));
       if (!sent.success) {

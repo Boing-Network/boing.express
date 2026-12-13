@@ -11,7 +11,7 @@ import { emptyAccessList, multisigAccountId, suggestedAccessList } from './acces
 import { checkMultisigOwners, MULTISIG_MAX_PROPOSAL_LIFETIME_SECS } from './bincode';
 import { parseReferenceMintBatchTokenIds } from './referenceNft';
 import { describeCalldataIntent } from './calldataIntent';
-import type { MultisigPromptContext } from './multisig';
+import { ownerChange, ownerChangeLines, type MultisigPromptContext } from './multisig';
 
 export { dappDisplayHintFromJson, describeCalldataIntent } from './calldataIntent';
 
@@ -301,6 +301,27 @@ export type ApprovalDetailOptions = {
    */
   multisig?: MultisigPromptContext;
 };
+
+/** Owner change rows against the multisig's current owners (added / removed / threshold), when known. */
+function ownerChangeRows(
+  newOwners: AccountId[],
+  newThreshold: number,
+  ms: MultisigPromptContext | undefined,
+  meHex: string
+): { label: string; value: string }[] {
+  if (!ms?.owners) {
+    return newOwners.map((o, i) => ({ label: `New owner ${i + 1}`, value: formatAddress(o, true) }));
+  }
+  const ch = ownerChange(ms.owners, ms.threshold, newOwners.map((o) => accountIdToHex(o)), newThreshold);
+  const rows = ownerChangeLines(ch, meHex).map((line) => ({ label: 'Owner change', value: line }));
+  if (ch.removed.includes(meHex.replace(/^0x/i, '').toLowerCase())) {
+    rows.unshift({ label: 'Warning', value: 'This removes YOU as an owner of this multisig.' });
+  }
+  if (ch.thresholdTo < ch.thresholdFrom) {
+    rows.unshift({ label: 'Warning', value: `Fewer approvals would be needed afterwards (${ch.thresholdFrom} -> ${ch.thresholdTo}).` });
+  }
+  return rows;
+}
 
 function isMultisigPayload(p: Payload): boolean {
   return p.kind === 'multisig_create' || p.kind === 'multisig_propose' || p.kind === 'multisig_approve';
@@ -693,6 +714,9 @@ export function buildTransactionApprovalDetail(
       rows.push({ label: 'Multisig account', value: formatAddress(multisigAccountId(tx.sender, tx.nonce), true) });
       p.owners.forEach((o, i) => rows.push({ label: `Owner ${i + 1}`, value: formatAddress(o, true) }));
       rows.push({ label: 'Approvals needed', value: `${p.threshold} of ${p.owners.length}` });
+      if (!p.owners.some((o) => accountIdToHex(o) === accountIdToHex(tx.sender))) {
+        rows.push({ label: 'Warning', value: 'You are not one of the owners, so you will not be able to propose or approve anything on it.' });
+      }
       rows.push(accessListSummary(tx));
       break;
     case 'multisig_propose':
@@ -704,7 +728,7 @@ export function buildTransactionApprovalDetail(
         rows.push(...nativeAmountRows('Amount', p.action.amount, d));
       } else {
         rows.push({ label: 'Action', value: `Change owners to ${p.action.threshold} of ${p.action.owners.length}` });
-        p.action.owners.forEach((o, i) => rows.push({ label: `New owner ${i + 1}`, value: formatAddress(o, true) }));
+        rows.push(...ownerChangeRows(p.action.owners, p.action.threshold, opts?.multisig, accountIdToHex(tx.sender)));
         rows.push({ label: 'Warning', value: 'Changing owners voids every other open proposal on this multisig.' });
       }
       rows.push({ label: 'Expires', value: utcDate(p.expires_at) });
@@ -726,7 +750,7 @@ export function buildTransactionApprovalDetail(
           rows.push(...nativeAmountRows('Amount', a.amount, d));
         } else {
           rows.push({ label: 'Action', value: `Change owners to ${a.threshold} of ${a.owners.length}` });
-          a.owners.forEach((o, i) => rows.push({ label: `New owner ${i + 1}`, value: formatAddress(o, true) }));
+          rows.push(...ownerChangeRows(a.owners, a.threshold, ms, accountIdToHex(tx.sender)));
         }
         rows.push({ label: 'Approvals', value: `${ms.proposal.approvals} of ${ms.threshold} so far` });
         rows.push({ label: 'Expires', value: utcDate(BigInt(ms.proposal.expires_at)) });

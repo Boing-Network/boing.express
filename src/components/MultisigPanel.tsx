@@ -7,11 +7,13 @@ import { multisigAccountId } from '../boing/accessList';
 import { explorerAccountUrl } from '../boing/explorerLinks';
 import { resolveRecipient } from '../boing/names';
 import {
-  discoverMultisigs,
+  discoverMultisigsWithCreator,
   getMultisig,
   hasApproved,
   isLastApproval,
   isOwner,
+  multisigActionConfirmLines,
+  multisigActionFromJson,
   multisigActiveAt,
   proposalExpiry,
   sendMultisigPayload,
@@ -50,6 +52,10 @@ const STATUS_LABEL: Record<MultisigProposalJson['status'], string> = {
   expired: 'Expired',
   voided: 'Voided (owners changed)',
 };
+
+function hex0(h: string): string {
+  return h.replace(/^0x/i, '').toLowerCase();
+}
 
 function utc(secs: number): string {
   return new Date(secs * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
@@ -92,6 +98,8 @@ export function MultisigPanel(p: MultisigPanelProps) {
   const [threshold, setThreshold] = useState('2');
   const [addHex, setAddHex] = useState('');
   const [propose, setPropose] = useState<ProposeForm | null>(null);
+  /** Multisigs found in history that another account created (id -> creator). */
+  const [createdBy, setCreatedBy] = useState<Record<string, string>>({});
 
   const ctx = useCallback((): MultisigTxContext => {
     const pk = p.getPrivateKey();
@@ -112,8 +120,13 @@ export function MultisigPanel(p: MultisigPanelProps) {
       const probe = await getMultisig(rpcUrl, '00'.repeat(32), 'open').catch(() => null);
       setActive(multisigActiveAt(probe));
       setActiveFrom(probe?.active_from_height ?? null);
-      const discovered = await discoverMultisigs(rpcUrl, me).catch(() => [] as string[]);
-      for (const id of discovered) await addMultisigWatchEntry(me, networkId, { multisigHex: id });
+      const discovered = await discoverMultisigsWithCreator(rpcUrl, me).catch(() => []);
+      const others: Record<string, string> = {};
+      for (const d of discovered) {
+        await addMultisigWatchEntry(me, networkId, { multisigHex: d.id });
+        if (d.creator !== me) others[d.id] = d.creator;
+      }
+      setCreatedBy(others);
       const entries = await listMultisigWatchlist(me, networkId);
       const loaded = await Promise.all(
         entries.map(async (entry): Promise<Loaded> => {
@@ -161,10 +174,19 @@ export function MultisigPanel(p: MultisigPanelProps) {
       setError(describeWalletError(e));
       return;
     }
-    if (!ownerIds.some((o) => accountIdToHex(o) === me)) {
-      if (!window.confirm('You are not one of the owners, so you will not be able to propose or approve. Create it anyway?')) return;
-    }
     const t = Number(threshold);
+    // Confirm step: names are resolved by now, so show the full addresses that will be signed.
+    const notOwner = !ownerIds.some((o) => accountIdToHex(o) === me);
+    const confirmText = [
+      `Create a ${t}-of-${ownerIds.length} multisig?`,
+      '',
+      'Owners:',
+      ...ownerIds.map((o) => `0x${accountIdToHex(o)}${accountIdToHex(o) === me ? ' (you)' : ''}`),
+      '',
+      ...(notOwner ? ['You are not one of the owners, so you will not be able to propose or approve.', ''] : []),
+      'Send it funds only after it shows up under "Your multisigs".',
+    ].join('\n');
+    if (!window.confirm(confirmText)) return;
     const done = await run('create', `Create ${t}-of-${ownerIds.length} multisig`, async () => {
       const r = await sendMultisigPayload(ctx(), { kind: 'multisig_create', owners: ownerIds, threshold: t });
       const id = accountIdToHex(multisigAccountId(p.accountId, r.nonce));
@@ -207,7 +229,6 @@ export function MultisigPanel(p: MultisigPanelProps) {
       } else {
         const ownerIds = await resolveOwners(rpcUrl, f.owners);
         action = { kind: 'set_owners', owners: ownerIds, threshold: Number(f.threshold) };
-        if (!window.confirm('Changing owners voids every other open proposal on this multisig. Continue?')) return;
       }
     } catch (e) {
       setError(describeWalletError(e));
@@ -216,6 +237,17 @@ export function MultisigPanel(p: MultisigPanelProps) {
     const days = Number(f.days) || 7;
     const multisig = accountIdFromHex(m.account);
     const runsNow = m.threshold <= 1;
+    // Confirm step with the resolved, full addresses (a .boing name or a pasted look-alike is checked here).
+    const confirmText = [
+      `Propose on multisig 0x${hex0(m.account)}:`,
+      '',
+      ...multisigActionConfirmLines(action, m, decimals, me),
+      '',
+      runsNow
+        ? 'This multisig needs only 1 approval, so the action runs as soon as you send this.'
+        : `Counts as your approval (1 of ${m.threshold}). Expires in ${days} day${days === 1 ? '' : 's'}.`,
+    ].join('\n');
+    if (!window.confirm(confirmText)) return;
     const summary =
       action.kind === 'transfer'
         ? `Propose sending ${formatNative(action.amount, decimals)} BOING from multisig ${shortAddress(m.account, 6, 4)}`
@@ -234,6 +266,24 @@ export function MultisigPanel(p: MultisigPanelProps) {
       return;
     }
     const verb = last ? 'Approve and execute' : 'Approve';
+    let lines: string[];
+    try {
+      lines = multisigActionConfirmLines(multisigActionFromJson(prop.action), m, decimals, me);
+    } catch (e) {
+      setError(describeWalletError(e));
+      return;
+    }
+    // Confirm step: the approval that reaches the threshold moves funds at once, so show exactly what runs.
+    const confirmText = [
+      `${verb} proposal #${prop.id} on multisig 0x${hex0(m.account)}?`,
+      '',
+      ...lines,
+      '',
+      last
+        ? 'This is the last approval needed: the action runs in this transaction.'
+        : `Adds your approval (${prop.approvals + 1} of ${m.threshold}).`,
+    ].join('\n');
+    if (!window.confirm(confirmText)) return;
     void run(`approve-${m.account}-${prop.id}`, `${verb} proposal #${prop.id} on ${shortAddress(m.account, 6, 4)}`, async () => {
       const r = await sendMultisigPayload(ctx(), {
         kind: 'multisig_approve',
@@ -366,10 +416,17 @@ export function MultisigPanel(p: MultisigPanelProps) {
                 {loadError && <span className={styles.error}>{loadError}</span>}
                 {!loadError && result && !m && (
                   <span className={styles.addressHint}>
-                    Not created yet (or not a multisig). If you just created it, it appears after the next block.
+                    Not created yet (or not a multisig). If you just created it, it appears after the next block. Do not send funds to
+                    this address until it shows owners here.
                   </span>
                 )}
                 {m && !owner && <span className={styles.addressHint}>You are not an owner of this multisig (view only).</span>}
+                {m && createdBy[entry.multisigHex] && (
+                  <span className={styles.addressHint} data-testid="multisig-created-by-other">
+                    Created by {shortAddress(createdBy[entry.multisigHex], 8, 6)}, who named you an owner. Anyone can do that: check
+                    every owner before you send it funds.
+                  </span>
+                )}
                 {m && (
                   <details>
                     <summary className={styles.addressHint}>Owners</summary>
@@ -384,13 +441,16 @@ export function MultisigPanel(p: MultisigPanelProps) {
                   </details>
                 )}
                 <div className={styles.nameActions}>
-                  <button
-                    type="button"
-                    className={styles.copyBtn}
-                    onClick={() => void navigator.clipboard?.writeText(`0x${entry.multisigHex}`)}
-                  >
-                    Copy address
-                  </button>
+                  {/* Only an existing multisig: funds sent to an id whose create never landed are lost. */}
+                  {m && (
+                    <button
+                      type="button"
+                      className={styles.copyBtn}
+                      onClick={() => void navigator.clipboard?.writeText(`0x${entry.multisigHex}`)}
+                    >
+                      Copy address
+                    </button>
+                  )}
                   {link && (
                     <a className={styles.copyBtn} href={link} target="_blank" rel="noopener noreferrer">
                       Explorer

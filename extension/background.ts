@@ -704,6 +704,15 @@ async function signOrSendBoingTransaction(
         const pending = rej.txHash && /^0x[0-9a-fA-F]{64}$/.test(rej.txHash) ? rej.txHash.toLowerCase() : derivedId();
         return { tx_hash: pending, tx_id: pending, already_pending: true };
       }
+      if (rej?.reason === 'stale_nonce' && workingTx.payload.kind === 'multisig_create') {
+        // The approval showed the multisig id for this nonce; a re-sign would create a different
+        // account, and anything sent to the id the user saw would be lost. Let the dApp ask again.
+        throw providerError(
+          PROVIDER_ERROR_CODES.INTERNAL_ERROR,
+          'BOING_MULTISIG_NONCE_CHANGED',
+          'Another transaction from this account landed first, so the multisig address in the approval is no longer valid. Send the request again to see the new address.'
+        );
+      }
       if (rej?.reason === 'stale_nonce' && !hasExplicitNonce) {
         // Another tx from this account landed first: refetch the nonce, re-sign once, resubmit.
         const acc = await getAccount(rpcUrl, hexForRpc);
