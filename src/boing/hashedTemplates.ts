@@ -29,7 +29,8 @@ export const REF_NFT_V5_METADATA_TAG = 'BOING_REFNFT_METADATA_V5';
 
 /** BLAKE3 of each hashed-key template's installed runtime -> what it is. */
 export const HASHED_TEMPLATE_RUNTIME_HASHES = {
-  fungibleV5: 'a356882d6d34f2e5fafeca60c04b189851de254332281ead70865cb6986b8527',
+  // Fungible v5 without the lazy admin (audit 2026-12-13, M1; the deploy init sets the admin).
+  fungibleV5: 'f09baf018a40077cfd51ad0dd09ede1e44b668537d1befba85997c610b859188',
   wrappedBoingV2: '59f82a2f506ca3db1bfa4fd827538c7a413a7587383b89608a512872912e5a5c',
   securedV3: '1772a322aa97e6b28a0f31afedd7372abc9d639030a0a79635f03ae6f09748c9',
   lpShareV3: '3f58c950199b83a1a3d1f2d43466f952c411d50ead7b2be27fff1b141e405ef0',
