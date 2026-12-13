@@ -128,6 +128,15 @@ describe('balance reads pick the key from the installed code', () => {
     expect(calls.filter((c) => c === 'boing_getContractCode')).toHaveLength(2);
   });
 
+  it('does not pin the XOR layout for an address that has no code yet', async () => {
+    const amount = (n: number) => n.toString(16).padStart(64, '0');
+    storage.set(`${V5_TOKEN}|${hashedBalanceStorageKey(REF_FUNGIBLE_V5_BALANCE_TAG, OWNER)}`, amount(42));
+    // Deploy not visible yet (or a lagging RPC node): boing_getContractCode returns null.
+    expect(await fetchReferenceFungibleBalance(RPC, V5_TOKEN, OWNER)).toBe(0n);
+    codes.set(V5_TOKEN, FUNGIBLE_V5_RUNTIME_HEX.replace(/^0x/, ''));
+    expect(await fetchReferenceFungibleBalance(RPC, V5_TOKEN, OWNER)).toBe(42n);
+  });
+
   it('resolves NFT v5 ownership from the hashed owner key', async () => {
     const COLLECTION = 'c5'.repeat(32);
     codes.set(COLLECTION, REFERENCE_NFT_V5_RUNTIME_HEX.replace(/^0x/, ''));

@@ -159,7 +159,7 @@ const kindCache = new Map<string, HashedTemplateKind | null>();
 /**
  * Hashed-key template kind of the contract at `contractHex` (cached per session, since installed code
  * never changes). Returns null for older templates and unknown code. Throws when the code can't be
- * read, and that failure is not cached.
+ * read, and that failure is not cached; an address with no code yet is not cached either.
  */
 export async function hashedTemplateKindOfContract(
   rpcUrl: string,
@@ -169,8 +169,10 @@ export async function hashedTemplateKindOfContract(
   const key = `${rpcUrl}|${c}`;
   if (kindCache.has(key)) return kindCache.get(key) ?? null;
   const res = await rpc.rpcCall<unknown>(rpcUrl, 'boing_getContractCode', [`0x${c}`]);
-  const kind = hashedTemplateKindOfCode(codeHexFromRpcResult(res));
-  kindCache.set(key, kind);
+  const code = codeHexFromRpcResult(res);
+  const kind = hashedTemplateKindOfCode(code);
+  // No code yet (deploy not included, or a lagging RPC node): don't pin the XOR layout for the session.
+  if (code) kindCache.set(key, kind);
   return kind;
 }
 
