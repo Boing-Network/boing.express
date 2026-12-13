@@ -11,6 +11,7 @@ import { emptyAccessList, multisigAccountId, suggestedAccessList } from './acces
 import { checkMultisigOwners, MULTISIG_MAX_PROPOSAL_LIFETIME_SECS } from './bincode';
 import { parseReferenceMintBatchTokenIds } from './referenceNft';
 import { describeCalldataIntent } from './calldataIntent';
+import type { MultisigPromptContext } from './multisig';
 
 export { dappDisplayHintFromJson, describeCalldataIntent } from './calldataIntent';
 
@@ -294,7 +295,16 @@ function parseU64Field(s: unknown, field: string): bigint {
 export type ApprovalDetailOptions = {
   /** Optional dApp-supplied intent string (`display` / `description` on the tx JSON). */
   display?: string;
+  /**
+   * On-chain multisig / proposal state (`multisigPromptContext`). Required to show what an approval
+   * runs; without it an approve prompt says so instead of describing the action.
+   */
+  multisig?: MultisigPromptContext;
 };
+
+function isMultisigPayload(p: Payload): boolean {
+  return p.kind === 'multisig_create' || p.kind === 'multisig_propose' || p.kind === 'multisig_approve';
+}
 
 export function transactionSummary(tx: Transaction, ctx?: NativeAmountContext, opts?: ApprovalDetailOptions): string {
   const d = ctxDecimals(ctx);
@@ -306,7 +316,8 @@ export function transactionSummary(tx: Transaction, ctx?: NativeAmountContext, o
       : '';
   const tipAndGas = tx.gasLimit != null && tx.gasLimit > 0n ? `${tip} | gas limit ${tx.gasLimit.toString()}` : tip;
   const display = opts?.display?.trim();
-  if (display) {
+  // A site's own text never replaces the summary of a multisig tx: it moves shared funds.
+  if (display && !isMultisigPayload(tx.payload)) {
     return `Boing tx | From ${from} | Nonce ${n} | ${display}${tipAndGas}`;
   }
   const p = tx.payload;
@@ -403,14 +414,21 @@ export function transactionSummary(tx: Transaction, ctx?: NativeAmountContext, o
       body = `Boing tx | From ${from} | Nonce ${n} | Propose on multisig ${formatAddress(p.multisig, true)}: ${multisigActionPhrase(
         p.action,
         d
-      )} (counts as your approval, expires ${utcDate(p.expires_at)})`;
+      )} (${opts?.multisig?.runsNow ? 'RUNS NOW: 1 approval needed' : 'counts as your approval'}, expires ${utcDate(p.expires_at)})`;
       break;
-    case 'multisig_approve':
+    case 'multisig_approve': {
+      const ms = opts?.multisig;
+      const what = ms?.proposal
+        ? `: ${multisigActionPhrase(ms.proposal.action, d)} (${
+            ms.runsNow ? 'RUNS NOW: this is the last approval needed' : `approval ${ms.proposal.approvals + 1} of ${ms.threshold}`
+          })`
+        : ' (action not verified; runs it if this is the last approval needed)';
       body = `Boing tx | From ${from} | Nonce ${n} | Approve proposal #${p.proposal_id.toString()} on multisig ${formatAddress(
         p.multisig,
         true
-      )} (runs it if this is the last approval needed)`;
+      )}${what}`;
       break;
+    }
     case 'put_blob': {
       const ret =
         p.retention.kind === 'forever'
@@ -480,7 +498,10 @@ export function buildTransactionApprovalDetail(
     { label: 'Nonce', value: tx.nonce.toString() },
   ];
   if (display) {
-    rows.push({ label: 'Intent', value: display });
+    rows.push({
+      label: isMultisigPayload(tx.payload) ? 'Site says (unverified)' : 'Intent',
+      value: display,
+    });
   }
   const p = tx.payload;
   switch (p.kind) {
@@ -687,15 +708,43 @@ export function buildTransactionApprovalDetail(
         rows.push({ label: 'Warning', value: 'Changing owners voids every other open proposal on this multisig.' });
       }
       rows.push({ label: 'Expires', value: utcDate(p.expires_at) });
+      if (opts?.multisig?.runsNow) {
+        rows.push({ label: 'Effect', value: 'This multisig needs only 1 approval: the action runs in this transaction.' });
+      }
       rows.push(accessListSummary(tx));
       break;
-    case 'multisig_approve':
+    case 'multisig_approve': {
       rows.push({ label: 'Operation', value: 'Approve a multisig proposal' });
       rows.push({ label: 'Multisig', value: formatAddress(p.multisig, true) });
       rows.push({ label: 'Proposal', value: `#${p.proposal_id.toString()}` });
-      rows.push({ label: 'Effect', value: 'If this is the last approval needed, the action runs in this transaction' });
+      const ms = opts?.multisig;
+      if (ms?.proposal) {
+        const a = ms.proposal.action;
+        if (a.kind === 'transfer') {
+          rows.push({ label: 'Action', value: 'Send BOING from the multisig' });
+          rows.push({ label: 'Recipient', value: formatAddress(a.to, true) });
+          rows.push(...nativeAmountRows('Amount', a.amount, d));
+        } else {
+          rows.push({ label: 'Action', value: `Change owners to ${a.threshold} of ${a.owners.length}` });
+          a.owners.forEach((o, i) => rows.push({ label: `New owner ${i + 1}`, value: formatAddress(o, true) }));
+        }
+        rows.push({ label: 'Approvals', value: `${ms.proposal.approvals} of ${ms.threshold} so far` });
+        rows.push({ label: 'Expires', value: utcDate(BigInt(ms.proposal.expires_at)) });
+        rows.push({
+          label: 'Effect',
+          value: ms.runsNow
+            ? 'This is the last approval needed: the action above runs in this transaction.'
+            : `Adds your approval; ${ms.threshold - ms.proposal.approvals - 1} more needed after this.`,
+        });
+      } else {
+        rows.push({
+          label: 'Warning',
+          value: 'The wallet could not read this proposal. If this is the last approval needed, its action runs in this transaction.',
+        });
+      }
       rows.push(accessListSummary(tx));
       break;
+    }
     case 'put_blob':
       rows.push({ label: 'Operation', value: 'Put media blob (L1)' });
       rows.push({

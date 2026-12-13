@@ -14,7 +14,7 @@ import { multisigAccountId, suggestedAccessList } from './accessList';
 import { MULTISIG_MAX_PROPOSAL_LIFETIME_SECS } from './bincode';
 import { buildSignedTransactionHex, signingChainIdForRpc } from './signing';
 import { fetchChainTxPage } from './chainTxHistory';
-import type { AccountId, Payload, Transaction } from './types';
+import type { AccountId, MultisigAction, Payload, Transaction } from './types';
 import { accountIdFromHex, accountIdToHex } from './types';
 
 export type MultisigProposalStatus = 'open' | 'executed' | 'expired' | 'voided';
@@ -152,4 +152,65 @@ export async function sendMultisigPayload(
   const r = await ctx.submit(hex);
   if (!r.success) throw new Error(r.error ?? 'Submit failed');
   return { txHash: r.txHash ?? '', nonce };
+}
+
+/**
+ * What a signing prompt must show for a multisig tx, read from the chain (independent audit
+ * 2026-12-13). An approve payload is only `(multisig, proposal_id)`, so without this the user would
+ * sign an approval, possibly the one that executes, without seeing what it runs.
+ */
+export interface MultisigPromptContext {
+  threshold: number;
+  ownerCount: number;
+  /** The proposal being approved (approve only). */
+  proposal?: {
+    action: MultisigAction;
+    approvals: number;
+    expires_at: number;
+  };
+  /** This transaction runs the action (last approval, or a propose on a 1-of-N multisig). */
+  runsNow: boolean;
+}
+
+/** Decode an RPC action using the raw base-unit amount (never the node's display string). */
+export function multisigActionFromJson(a: MultisigActionJson): MultisigAction {
+  if (a.type === 'transfer') {
+    const amount = BigInt(a.amount);
+    if (amount <= 0n) throw new Error('multisig proposal has a non-positive amount');
+    return { kind: 'transfer', to: accountIdFromHex(a.to), amount };
+  }
+  if (a.type === 'set_owners') {
+    return { kind: 'set_owners', owners: a.owners.map((o) => accountIdFromHex(o)), threshold: Number(a.threshold) };
+  }
+  throw new Error('multisig proposal has an unknown action type');
+}
+
+/**
+ * Look up the multisig (and, for an approve, the open proposal) a tx acts on. Throws, so the
+ * request is refused, when the proposal is not open, the signer is not an owner or has already
+ * approved, or the node cannot answer. Returns undefined for any other payload.
+ */
+export async function multisigPromptContext(rpcUrl: string, tx: Transaction): Promise<MultisigPromptContext | undefined> {
+  const p = tx.payload;
+  if (p.kind !== 'multisig_propose' && p.kind !== 'multisig_approve') return undefined;
+  const r = await getMultisig(rpcUrl, accountIdToHex(p.multisig), 'open');
+  const m = r?.multisig;
+  if (!m) throw new Error('This multisig was not found on the selected network, so the wallet cannot show what you would approve.');
+  const me = accountIdToHex(tx.sender);
+  if (!isOwner(m, me)) throw new Error('The signing account is not an owner of this multisig.');
+  if (p.kind === 'multisig_propose') {
+    return { threshold: m.threshold, ownerCount: m.owners.length, runsNow: m.threshold <= 1 };
+  }
+  const want = Number(p.proposal_id);
+  const prop = m.proposals.find((x) => x.id === want);
+  if (!prop || prop.status !== 'open') {
+    throw new Error(`Proposal #${p.proposal_id.toString()} is not open on this multisig.`);
+  }
+  if (hasApproved(prop, me)) throw new Error(`You already approved proposal #${p.proposal_id.toString()}.`);
+  return {
+    threshold: m.threshold,
+    ownerCount: m.owners.length,
+    proposal: { action: multisigActionFromJson(prop.action), approvals: prop.approvals, expires_at: prop.expires_at },
+    runsNow: isLastApproval(m, prop),
+  };
 }

@@ -19,6 +19,7 @@ import {
 import { buildSignedTransactionHex, signingChainIdForRpc } from '../boing/signing';
 import { withEstimatedGasLimit } from '../boing/gasLimit';
 import { approvalAmountContext } from '../boing/approvalAmounts';
+import { multisigPromptContext } from '../boing/multisig';
 import { applyChosenTip, planTip, type TipPlan } from '../boing/tipPlan';
 import { FeeChooserState, LockedTip } from '../components/FeeChooser';
 import { buildAndSubmit } from '../boing/submitRetry';
@@ -193,10 +194,14 @@ export function WebSign() {
         const plan = await planTip(network.config.rpcUrl, t, amountCtx);
         if (cancelled) return;
         const displayHint = dappDisplayHintFromJson(txReq);
+        // Multisig propose/approve: show what the proposal does from chain state, or refuse.
+        const multisig = await multisigPromptContext(network.config.rpcUrl, t);
+        if (cancelled) return;
+        const promptOpts = { display: displayHint, multisig };
         setTipPlan(plan);
         setTx(t);
-        setSummary(transactionSummary(t, amountCtx, { display: displayHint }));
-        setDetail(buildTransactionApprovalDetail(t, amountCtx, { display: displayHint }));
+        setSummary(transactionSummary(t, amountCtx, promptOpts));
+        setDetail(buildTransactionApprovalDetail(t, amountCtx, promptOpts));
       } catch (e) {
         if (!cancelled) setPrepError(e instanceof Error ? e.message : String(e));
       }

@@ -15,6 +15,7 @@ import { transactionIdFromTransaction } from '../src/boing/bincode';
 import { accountIdFromHex, accountIdToHex } from '../src/boing/types';
 import { mergeSuggestedAccessListHex } from '../src/boing/accessList';
 import { approvalAmountContext } from '../src/boing/approvalAmounts';
+import { multisigPromptContext } from '../src/boing/multisig';
 import { applyChosenTip, planTip, tipPlanToWire, type TipPlan, type TipPlanWire } from '../src/boing/tipPlan';
 import {
   assertFromMatchesSender,
@@ -599,12 +600,21 @@ async function signOrSendBoingTransaction(
     // One prior `boing_requestPutBlobSession` approval covers this PutBlob — no per-file popup.
   } else {
     const displayHint = dappDisplayHintFromJson(txReq);
+    // Multisig propose/approve: show what the proposal does from chain state, or refuse.
+    let multisig;
+    try {
+      multisig = await multisigPromptContext(rpcUrl, tx);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      throw providerError(PROVIDER_ERROR_CODES.INVALID_PARAMS, 'BOING_MULTISIG_UNVERIFIED', msg);
+    }
+    const promptOpts = { display: displayHint, multisig };
     const approved = await requestSignatureApproval({
       origin,
       chainId,
       address: normalizedAddr,
-      message: transactionSummary(tx, amountCtx, { display: displayHint }),
-      transactionDetail: buildTransactionApprovalDetail(tx, amountCtx, { display: displayHint }),
+      message: transactionSummary(tx, amountCtx, promptOpts),
+      transactionDetail: buildTransactionApprovalDetail(tx, amountCtx, promptOpts),
       txPipeline: method === BOING_METHODS.SEND_TRANSACTION ? 'send' : 'sign',
       tipPlan,
     });
