@@ -91,7 +91,7 @@ describe('Extension: node-compat banner, keyboard tabs, origin-risk banner (E2E,
       await expect(popup.locator('#transfer-mode-tab-token')).toHaveAttribute('aria-selected', 'true');
       await expect(popup.getByTestId('transfer-pane-token')).toBeVisible();
       await popup.keyboard.press('End');
-      await expect(popup.locator('#transfer-mode-tab-bulk')).toBeFocused();
+      await expect(popup.locator('#transfer-mode-tab-multisig')).toBeFocused();
     } finally {
       await close();
     }

@@ -15,6 +15,7 @@ import { transactionIdFromTransaction } from '../src/boing/bincode';
 import { accountIdFromHex, accountIdToHex } from '../src/boing/types';
 import { mergeSuggestedAccessListHex } from '../src/boing/accessList';
 import { approvalAmountContext } from '../src/boing/approvalAmounts';
+import { multisigPromptContext } from '../src/boing/multisig';
 import { applyChosenTip, planTip, tipPlanToWire, type TipPlan, type TipPlanWire } from '../src/boing/tipPlan';
 import {
   assertFromMatchesSender,
@@ -599,12 +600,21 @@ async function signOrSendBoingTransaction(
     // One prior `boing_requestPutBlobSession` approval covers this PutBlob — no per-file popup.
   } else {
     const displayHint = dappDisplayHintFromJson(txReq);
+    // Multisig propose/approve: show what the proposal does from chain state, or refuse.
+    let multisig;
+    try {
+      multisig = await multisigPromptContext(rpcUrl, tx);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      throw providerError(PROVIDER_ERROR_CODES.INVALID_PARAMS, 'BOING_MULTISIG_UNVERIFIED', msg);
+    }
+    const promptOpts = { display: displayHint, multisig };
     const approved = await requestSignatureApproval({
       origin,
       chainId,
       address: normalizedAddr,
-      message: transactionSummary(tx, amountCtx, { display: displayHint }),
-      transactionDetail: buildTransactionApprovalDetail(tx, amountCtx, { display: displayHint }),
+      message: transactionSummary(tx, amountCtx, promptOpts),
+      transactionDetail: buildTransactionApprovalDetail(tx, amountCtx, promptOpts),
       txPipeline: method === BOING_METHODS.SEND_TRANSACTION ? 'send' : 'sign',
       tipPlan,
     });
@@ -693,6 +703,15 @@ async function signOrSendBoingTransaction(
         maybeWatchMintBatchFromTx(workingTx, networkId);
         const pending = rej.txHash && /^0x[0-9a-fA-F]{64}$/.test(rej.txHash) ? rej.txHash.toLowerCase() : derivedId();
         return { tx_hash: pending, tx_id: pending, already_pending: true };
+      }
+      if (rej?.reason === 'stale_nonce' && workingTx.payload.kind === 'multisig_create') {
+        // The approval showed the multisig id for this nonce; a re-sign would create a different
+        // account, and anything sent to the id the user saw would be lost. Let the dApp ask again.
+        throw providerError(
+          PROVIDER_ERROR_CODES.INTERNAL_ERROR,
+          'BOING_MULTISIG_NONCE_CHANGED',
+          'Another transaction from this account landed first, so the multisig address in the approval is no longer valid. Send the request again to see the new address.'
+        );
       }
       if (rej?.reason === 'stale_nonce' && !hasExplicitNonce) {
         // Another tx from this account landed first: refetch the nonce, re-sign once, resubmit.

@@ -35,6 +35,7 @@ import { ConnectedSitesPanel } from '../components/ConnectedSitesPanel';
 import { TokenHoldingsPanel } from '../components/TokenHoldingsPanel';
 import { TokenSendForm } from '../components/TokenSendForm';
 import { BulkTransferPanel } from '../components/BulkTransferPanel';
+import { MultisigPanel } from '../components/MultisigPanel';
 import { ValidatorPanel } from '../components/ValidatorPanel';
 import { useTokenHoldings } from '../components/useTokenHoldings';
 import { SendConfirm } from '../components/SendConfirm';
@@ -49,7 +50,7 @@ import { ScanQrButton } from '../components/ScanQrButton';
 import styles from './Dashboard.module.css';
 
 type WalletTabId = 'wallet' | 'transactions' | 'transfer' | 'validate' | 'faucet' | 'settings';
-type TransferMode = 'boing' | 'token' | 'nft' | 'bulk';
+type TransferMode = 'boing' | 'token' | 'nft' | 'bulk' | 'multisig';
 
 const WALLET_TABS: { id: Exclude<WalletTabId, 'settings'>; label: string; aria?: string }[] = [
   { id: 'wallet', label: 'Wallet' },
@@ -1158,7 +1159,7 @@ export function Dashboard() {
               role="tablist"
               aria-label="Asset to transfer"
               onKeyDown={(e) => {
-                const modes = ['boing', 'token', 'nft', 'bulk'] as const;
+                const modes = ['boing', 'token', 'nft', 'bulk', 'multisig'] as const;
                 const next = nextTabId(modes, transferMode as (typeof modes)[number], e.key);
                 if (!next) return;
                 e.preventDefault();
@@ -1166,7 +1167,7 @@ export function Dashboard() {
                 document.getElementById(`transfer-mode-tab-${next}`)?.focus();
               }}
             >
-              {(['boing', 'token', 'nft', 'bulk'] as const).map((m) => (
+              {(['boing', 'token', 'nft', 'bulk', 'multisig'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
@@ -1178,7 +1179,7 @@ export function Dashboard() {
                   onClick={() => setTransferMode(m)}
                   data-testid={`transfer-mode-${m}`}
                 >
-                  {m === 'boing' ? 'BOING' : m === 'token' ? 'Token' : m === 'nft' ? 'NFT' : 'Bulk'}
+                  {m === 'boing' ? 'BOING' : m === 'token' ? 'Token' : m === 'nft' ? 'NFT' : m === 'bulk' ? 'Bulk' : 'Multisig'}
                 </button>
               ))}
             </div>
@@ -1318,6 +1319,18 @@ export function Dashboard() {
                   refreshTxHistory();
                   scheduleBalanceCatchUp();
                   window.setTimeout(() => void tokens.refresh(), 2000);
+                }}
+              />
+            )}
+            {transferMode === 'multisig' && accountId && activeTab === 'transfer' && (
+              <MultisigPanel
+                accountId={accountId}
+                network={network}
+                getPrivateKey={getPrivateKey}
+                onTx={(hash, summary) => {
+                  if (hash) addTxHistory(addressHint, network.config.id, hash, 'send', summary);
+                  refreshTxHistory();
+                  scheduleBalanceCatchUp();
                 }}
               />
             )}

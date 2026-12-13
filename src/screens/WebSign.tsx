@@ -19,6 +19,7 @@ import {
 import { buildSignedTransactionHex, signingChainIdForRpc } from '../boing/signing';
 import { withEstimatedGasLimit } from '../boing/gasLimit';
 import { approvalAmountContext } from '../boing/approvalAmounts';
+import { multisigPromptContext } from '../boing/multisig';
 import { applyChosenTip, planTip, type TipPlan } from '../boing/tipPlan';
 import { FeeChooserState, LockedTip } from '../components/FeeChooser';
 import { buildAndSubmit } from '../boing/submitRetry';
@@ -193,10 +194,14 @@ export function WebSign() {
         const plan = await planTip(network.config.rpcUrl, t, amountCtx);
         if (cancelled) return;
         const displayHint = dappDisplayHintFromJson(txReq);
+        // Multisig propose/approve: show what the proposal does from chain state, or refuse.
+        const multisig = await multisigPromptContext(network.config.rpcUrl, t);
+        if (cancelled) return;
+        const promptOpts = { display: displayHint, multisig };
         setTipPlan(plan);
         setTx(t);
-        setSummary(transactionSummary(t, amountCtx, { display: displayHint }));
-        setDetail(buildTransactionApprovalDetail(t, amountCtx, { display: displayHint }));
+        setSummary(transactionSummary(t, amountCtx, promptOpts));
+        setDetail(buildTransactionApprovalDetail(t, amountCtx, promptOpts));
       } catch (e) {
         if (!cancelled) setPrepError(e instanceof Error ? e.message : String(e));
       }
@@ -270,7 +275,10 @@ export function WebSign() {
       const explicitNonce = requested?.nonce !== undefined && requested?.nonce !== null && String(requested.nonce).trim() !== '';
       // The approval can sit open for a while: for a wallet-chosen nonce, sign with the account's current
       // nonce at send time, and re-sign once if the node says `stale_nonce`. A dApp-pinned nonce is sent as-is.
-      const sent = explicitNonce
+      // multisig_create: the new account id depends on the nonce, and the approval showed the id for
+      // this exact nonce. Never re-sign it with another one (funds sent to the shown id would be lost).
+      const pinNonce = explicitNonce || finalTx.payload.kind === 'multisig_create';
+      const sent = pinNonce
         ? await network.submitTransaction(hex)
         : await buildAndSubmit(network, accountId, (nonce) => signWith({ ...finalTx, nonce }));
       if (!sent.success) {

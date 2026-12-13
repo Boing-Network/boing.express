@@ -27,6 +27,13 @@ export interface ChainTxRow {
     steps?: ChainTxStep[];
     beneficiary?: string;
     schedule_id?: number;
+    /** Native multisig (`multisig_create` / `multisig_propose` / `multisig_approve`). */
+    owners?: string[];
+    threshold?: number;
+    multisig?: string;
+    proposal_id?: number;
+    action?: { kind: string; to?: string; amount?: string; owners?: string[]; threshold?: number };
+    expires_at?: number;
   };
   success: boolean | null;
   error: string | null;
@@ -154,6 +161,26 @@ export function chainRowToDisplay(row: ChainTxRow, decimalsOrAt: number | ((heig
     case 'vesting_claim':
       label = 'Claim vesting';
       summary = p.schedule_id != null ? `Schedule #${p.schedule_id}` : '';
+      break;
+    case 'multisig_create':
+      label = out ? 'Create multisig' : 'Added to multisig';
+      summary = `${p.threshold ?? '?'} of ${p.owners?.length ?? '?'} owners${out ? '' : ` (created by ${short(row.sender)})`}`;
+      break;
+    case 'multisig_propose': {
+      const a = p.action;
+      const what =
+        a?.kind === 'transfer'
+          ? `send ${formatBoingAmount(a.amount, decimals)} BOING → ${short(a.to)}`
+          : a?.kind === 'set_owners'
+            ? `change owners to ${a.threshold ?? '?'} of ${a.owners?.length ?? '?'}`
+            : 'action';
+      label = out ? 'Multisig proposal' : 'Multisig proposal (incoming)';
+      summary = out ? `${what} on ${short(p.multisig)}` : `${short(row.sender)}: ${what} on ${short(p.multisig)}`;
+      break;
+    }
+    case 'multisig_approve':
+      label = out ? 'Multisig approval' : 'Multisig approval (incoming)';
+      summary = `Proposal #${p.proposal_id ?? '?'} on ${short(p.multisig)}${out ? '' : ` by ${short(row.sender)}`}`;
       break;
     case 'validator_register':
       label = 'Register validator';

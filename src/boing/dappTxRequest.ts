@@ -5,11 +5,13 @@
 import { payloadRunsVm } from './gasLimit';
 import { namePayloadSummary, rentFor } from './names';
 import { BOING_BASE_DECIMALS, formatNative } from './nativeUnit';
-import type { AccountId, AccessList, BatchCall, Payload, Transaction } from './types';
+import type { AccountId, AccessList, BatchCall, MultisigAction, Payload, Transaction } from './types';
 import { accountIdFromHex, accountIdToHex, formatAddress, MAX_BATCH_CALLS } from './types';
-import { emptyAccessList, suggestedAccessList } from './accessList';
+import { emptyAccessList, multisigAccountId, suggestedAccessList } from './accessList';
+import { checkMultisigOwners, MULTISIG_MAX_PROPOSAL_LIFETIME_SECS } from './bincode';
 import { parseReferenceMintBatchTokenIds } from './referenceNft';
 import { describeCalldataIntent } from './calldataIntent';
+import { ownerChange, ownerChangeLines, type MultisigPromptContext } from './multisig';
 
 export { dappDisplayHintFromJson, describeCalldataIntent } from './calldataIntent';
 
@@ -231,6 +233,44 @@ function utcDate(secs: bigint): string {
   return Number.isNaN(d.getTime()) ? secs.toString() : d.toISOString().replace('T', ' ').replace(/:\d\d\.\d{3}Z$/, ' UTC');
 }
 
+/** One-line description of a multisig action (signing prompts and summaries). */
+export function multisigActionPhrase(a: MultisigAction, decimals: number): string {
+  return a.kind === 'transfer'
+    ? `send ${formatNativeBoing(a.amount, decimals)} to ${formatAddress(a.to, true)}`
+    : `change owners to ${a.threshold} of ${a.owners.length}`;
+}
+
+function parseAccountList(raw: unknown, what: string): AccountId[] {
+  if (!Array.isArray(raw)) throw new Error(`${what} must be an array of 32-byte hex account ids`);
+  return raw.map((x) => accountIdFromHex(String(x ?? '')));
+}
+
+function parseThreshold(raw: unknown, what: string): number {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 255) throw new Error(`${what} must be an integer 1-255`);
+  return n;
+}
+
+function multisigActionFromDappJson(raw: unknown): MultisigAction {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('multisig_propose action must be { kind: "transfer", to, amount } or { kind: "set_owners", owners, threshold }');
+  }
+  const a = raw as Record<string, unknown>;
+  const kind = String(a.kind ?? a.type ?? '').trim().toLowerCase();
+  if (kind === 'transfer') {
+    const amount = parseU128String(a.amount, 'action.amount');
+    if (amount === 0n) throw new Error('multisig transfer amount must be > 0');
+    return { kind: 'transfer', to: accountIdFromHex(String(a.to ?? '')), amount };
+  }
+  if (kind === 'set_owners' || kind === 'setowners') {
+    const owners = parseAccountList(a.owners, 'action.owners');
+    const threshold = parseThreshold(a.threshold, 'action.threshold');
+    checkMultisigOwners(owners, threshold);
+    return { kind: 'set_owners', owners, threshold };
+  }
+  throw new Error('multisig_propose action.kind must be transfer or set_owners');
+}
+
 /** "6 monthly steps", "30 daily steps", "one release", "4 steps every 3600 s". */
 export function vestingStepsPhrase(periodCount: number, periodSecs: bigint): string {
   if (periodCount === 1) return 'one release';
@@ -255,7 +295,37 @@ function parseU64Field(s: unknown, field: string): bigint {
 export type ApprovalDetailOptions = {
   /** Optional dApp-supplied intent string (`display` / `description` on the tx JSON). */
   display?: string;
+  /**
+   * On-chain multisig / proposal state (`multisigPromptContext`). Required to show what an approval
+   * runs; without it an approve prompt says so instead of describing the action.
+   */
+  multisig?: MultisigPromptContext;
 };
+
+/** Owner change rows against the multisig's current owners (added / removed / threshold), when known. */
+function ownerChangeRows(
+  newOwners: AccountId[],
+  newThreshold: number,
+  ms: MultisigPromptContext | undefined,
+  meHex: string
+): { label: string; value: string }[] {
+  if (!ms?.owners) {
+    return newOwners.map((o, i) => ({ label: `New owner ${i + 1}`, value: formatAddress(o, true) }));
+  }
+  const ch = ownerChange(ms.owners, ms.threshold, newOwners.map((o) => accountIdToHex(o)), newThreshold);
+  const rows = ownerChangeLines(ch, meHex).map((line) => ({ label: 'Owner change', value: line }));
+  if (ch.removed.includes(meHex.replace(/^0x/i, '').toLowerCase())) {
+    rows.unshift({ label: 'Warning', value: 'This removes YOU as an owner of this multisig.' });
+  }
+  if (ch.thresholdTo < ch.thresholdFrom) {
+    rows.unshift({ label: 'Warning', value: `Fewer approvals would be needed afterwards (${ch.thresholdFrom} -> ${ch.thresholdTo}).` });
+  }
+  return rows;
+}
+
+function isMultisigPayload(p: Payload): boolean {
+  return p.kind === 'multisig_create' || p.kind === 'multisig_propose' || p.kind === 'multisig_approve';
+}
 
 export function transactionSummary(tx: Transaction, ctx?: NativeAmountContext, opts?: ApprovalDetailOptions): string {
   const d = ctxDecimals(ctx);
@@ -267,7 +337,8 @@ export function transactionSummary(tx: Transaction, ctx?: NativeAmountContext, o
       : '';
   const tipAndGas = tx.gasLimit != null && tx.gasLimit > 0n ? `${tip} | gas limit ${tx.gasLimit.toString()}` : tip;
   const display = opts?.display?.trim();
-  if (display) {
+  // A site's own text never replaces the summary of a multisig tx: it moves shared funds.
+  if (display && !isMultisigPayload(tx.payload)) {
     return `Boing tx | From ${from} | Nonce ${n} | ${display}${tipAndGas}`;
   }
   const p = tx.payload;
@@ -354,6 +425,31 @@ export function transactionSummary(tx: Transaction, ctx?: NativeAmountContext, o
     case 'vesting_claim':
       body = `Boing tx | From ${from} | Nonce ${n} | Claim unlocked BOING from vesting schedule #${p.schedule_id.toString()}`;
       break;
+    case 'multisig_create':
+      body = `Boing tx | From ${from} | Nonce ${n} | Create a ${p.threshold}-of-${p.owners.length} multisig ${formatAddress(
+        multisigAccountId(tx.sender, tx.nonce),
+        true
+      )} | owners ${p.owners.map((o) => formatAddress(o, true)).join(', ')}`;
+      break;
+    case 'multisig_propose':
+      body = `Boing tx | From ${from} | Nonce ${n} | Propose on multisig ${formatAddress(p.multisig, true)}: ${multisigActionPhrase(
+        p.action,
+        d
+      )} (${opts?.multisig?.runsNow ? 'RUNS NOW: 1 approval needed' : 'counts as your approval'}, expires ${utcDate(p.expires_at)})`;
+      break;
+    case 'multisig_approve': {
+      const ms = opts?.multisig;
+      const what = ms?.proposal
+        ? `: ${multisigActionPhrase(ms.proposal.action, d)} (${
+            ms.runsNow ? 'RUNS NOW: this is the last approval needed' : `approval ${ms.proposal.approvals + 1} of ${ms.threshold}`
+          })`
+        : ' (action not verified; runs it if this is the last approval needed)';
+      body = `Boing tx | From ${from} | Nonce ${n} | Approve proposal #${p.proposal_id.toString()} on multisig ${formatAddress(
+        p.multisig,
+        true
+      )}${what}`;
+      break;
+    }
     case 'put_blob': {
       const ret =
         p.retention.kind === 'forever'
@@ -423,7 +519,10 @@ export function buildTransactionApprovalDetail(
     { label: 'Nonce', value: tx.nonce.toString() },
   ];
   if (display) {
-    rows.push({ label: 'Intent', value: display });
+    rows.push({
+      label: isMultisigPayload(tx.payload) ? 'Site says (unverified)' : 'Intent',
+      value: display,
+    });
   }
   const p = tx.payload;
   switch (p.kind) {
@@ -610,6 +709,66 @@ export function buildTransactionApprovalDetail(
       rows.push({ label: 'Effect', value: 'Moves everything unlocked and not yet claimed to your balance' });
       rows.push(accessListSummary(tx));
       break;
+    case 'multisig_create':
+      rows.push({ label: 'Operation', value: `Create a ${p.threshold}-of-${p.owners.length} multisig` });
+      rows.push({ label: 'Multisig account', value: formatAddress(multisigAccountId(tx.sender, tx.nonce), true) });
+      p.owners.forEach((o, i) => rows.push({ label: `Owner ${i + 1}`, value: formatAddress(o, true) }));
+      rows.push({ label: 'Approvals needed', value: `${p.threshold} of ${p.owners.length}` });
+      if (!p.owners.some((o) => accountIdToHex(o) === accountIdToHex(tx.sender))) {
+        rows.push({ label: 'Warning', value: 'You are not one of the owners, so you will not be able to propose or approve anything on it.' });
+      }
+      rows.push(accessListSummary(tx));
+      break;
+    case 'multisig_propose':
+      rows.push({ label: 'Operation', value: 'Propose a multisig action (counts as your approval)' });
+      rows.push({ label: 'Multisig', value: formatAddress(p.multisig, true) });
+      if (p.action.kind === 'transfer') {
+        rows.push({ label: 'Action', value: 'Send BOING from the multisig' });
+        rows.push({ label: 'Recipient', value: formatAddress(p.action.to, true) });
+        rows.push(...nativeAmountRows('Amount', p.action.amount, d));
+      } else {
+        rows.push({ label: 'Action', value: `Change owners to ${p.action.threshold} of ${p.action.owners.length}` });
+        rows.push(...ownerChangeRows(p.action.owners, p.action.threshold, opts?.multisig, accountIdToHex(tx.sender)));
+        rows.push({ label: 'Warning', value: 'Changing owners voids every other open proposal on this multisig.' });
+      }
+      rows.push({ label: 'Expires', value: utcDate(p.expires_at) });
+      if (opts?.multisig?.runsNow) {
+        rows.push({ label: 'Effect', value: 'This multisig needs only 1 approval: the action runs in this transaction.' });
+      }
+      rows.push(accessListSummary(tx));
+      break;
+    case 'multisig_approve': {
+      rows.push({ label: 'Operation', value: 'Approve a multisig proposal' });
+      rows.push({ label: 'Multisig', value: formatAddress(p.multisig, true) });
+      rows.push({ label: 'Proposal', value: `#${p.proposal_id.toString()}` });
+      const ms = opts?.multisig;
+      if (ms?.proposal) {
+        const a = ms.proposal.action;
+        if (a.kind === 'transfer') {
+          rows.push({ label: 'Action', value: 'Send BOING from the multisig' });
+          rows.push({ label: 'Recipient', value: formatAddress(a.to, true) });
+          rows.push(...nativeAmountRows('Amount', a.amount, d));
+        } else {
+          rows.push({ label: 'Action', value: `Change owners to ${a.threshold} of ${a.owners.length}` });
+          rows.push(...ownerChangeRows(a.owners, a.threshold, ms, accountIdToHex(tx.sender)));
+        }
+        rows.push({ label: 'Approvals', value: `${ms.proposal.approvals} of ${ms.threshold} so far` });
+        rows.push({ label: 'Expires', value: utcDate(BigInt(ms.proposal.expires_at)) });
+        rows.push({
+          label: 'Effect',
+          value: ms.runsNow
+            ? 'This is the last approval needed: the action above runs in this transaction.'
+            : `Adds your approval; ${ms.threshold - ms.proposal.approvals - 1} more needed after this.`,
+        });
+      } else {
+        rows.push({
+          label: 'Warning',
+          value: 'The wallet could not read this proposal. If this is the last approval needed, its action runs in this transaction.',
+        });
+      }
+      rows.push(accessListSummary(tx));
+      break;
+    }
     case 'put_blob':
       rows.push({ label: 'Operation', value: 'Put media blob (L1)' });
       rows.push({
@@ -795,6 +954,37 @@ export function transactionFromDappJson(
       payload = { kind: 'vesting_claim', schedule_id };
       break;
     }
+    case 'multisig_create':
+    case 'multisigCreate': {
+      const owners = parseAccountList(o.owners, 'owners');
+      const threshold = parseThreshold(o.threshold, 'threshold');
+      checkMultisigOwners(owners, threshold);
+      payload = { kind: 'multisig_create', owners, threshold };
+      break;
+    }
+    case 'multisig_propose':
+    case 'multisigPropose': {
+      const multisig = accountIdFromHex(String(o.multisig ?? ''));
+      const action = multisigActionFromDappJson(o.action);
+      const rawExp = o.expires_at ?? o.expiresAt;
+      const nowSecs = BigInt(Math.floor(Date.now() / 1000));
+      const expires_at =
+        rawExp == null || rawExp === '' ? nowSecs + 7n * 86_400n : parseU64Field(rawExp, 'expires_at');
+      if (expires_at <= nowSecs) throw new Error('multisig_propose expires_at must be in the future (unix seconds)');
+      if (expires_at > nowSecs + MULTISIG_MAX_PROPOSAL_LIFETIME_SECS) {
+        throw new Error('multisig_propose expires_at must be at most 90 days from now');
+      }
+      payload = { kind: 'multisig_propose', multisig, action, expires_at };
+      break;
+    }
+    case 'multisig_approve':
+    case 'multisigApprove': {
+      const multisig = accountIdFromHex(String(o.multisig ?? ''));
+      const proposal_id = parseU64Field(o.proposal_id ?? o.proposalId, 'proposal_id');
+      if (proposal_id === 0n) throw new Error('multisig_approve proposal_id must be >= 1');
+      payload = { kind: 'multisig_approve', multisig, proposal_id };
+      break;
+    }
     case 'put_blob':
     case 'putBlob': {
       const dataRaw = o.data ?? o.bytes ?? o.content;
@@ -840,7 +1030,7 @@ export function transactionFromDappJson(
   const access_list =
     accessListRaw !== undefined && accessListRaw !== null
       ? accessListFromDappJson(accessListRaw)
-      : suggestedAccessList(sender, payload);
+      : suggestedAccessList(sender, payload, finalNonce);
 
   const tipRaw = o.priority_tip ?? o.priorityTip;
   let priorityTip: bigint | undefined;

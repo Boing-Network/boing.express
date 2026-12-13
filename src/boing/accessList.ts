@@ -12,13 +12,49 @@ export function vestingEscrowAccount(): AccountId {
   return blake3(new TextEncoder().encode('BOING_VESTING_ESCROW_V1'));
 }
 
+/**
+ * Account id of the multisig a `multisig_create` tx from `creator` with `creatorNonce` creates
+ * (Rust `multisig_account`): BLAKE3("BOING_MULTISIG_ACCOUNT_V1" || creator || nonce u64 LE). Nobody holds a key for it.
+ */
+export function multisigAccountId(creator: AccountId, creatorNonce: bigint): AccountId {
+  if (creator.length !== 32) throw new Error('creator must be 32 bytes');
+  if (creatorNonce < 0n || creatorNonce >= 1n << 64n) throw new Error('nonce out of u64 range');
+  const domain = new TextEncoder().encode('BOING_MULTISIG_ACCOUNT_V1');
+  const nonce = new Uint8Array(8);
+  new DataView(nonce.buffer).setBigUint64(0, creatorNonce, true);
+  const buf = new Uint8Array(domain.length + 32 + 8);
+  buf.set(domain, 0);
+  buf.set(creator, domain.length);
+  buf.set(nonce, domain.length + 32);
+  return blake3(buf);
+}
+
 export function emptyAccessList(): AccessList {
   return { read: [], write: [] };
 }
 
-/** Minimal parallel-scheduling list matching Rust heuristics (not full contract storage). */
-export function suggestedAccessList(sender: AccountId, payload: Payload): AccessList {
+/**
+ * Minimal parallel-scheduling list matching Rust heuristics (not full contract storage).
+ * `nonce` is needed for `multisig_create` (the new account id depends on it).
+ */
+export function suggestedAccessList(sender: AccountId, payload: Payload, nonce?: bigint): AccessList {
   switch (payload.kind) {
+    case 'multisig_create': {
+      if (nonce == null) throw new Error('multisig_create needs the tx nonce to build its access list');
+      const ms = multisigAccountId(sender, nonce);
+      return { read: [sender, ms], write: [sender, ms] };
+    }
+    case 'multisig_propose': {
+      const ids: AccountId[] = [sender];
+      const seen = new Set([accountIdToHex(sender).toLowerCase()]);
+      pushUniqueAccount(ids, seen, payload.multisig);
+      if (payload.action.kind === 'transfer') pushUniqueAccount(ids, seen, payload.action.to);
+      return { read: [...ids], write: [...ids] };
+    }
+    case 'multisig_approve':
+      // Matches Rust: the approved action may also write its recipient, but approvals run on the
+      // sequential path, which sees the whole state.
+      return { read: [sender, payload.multisig], write: [sender, payload.multisig] };
     case 'transfer':
       return { read: [sender, payload.to], write: [sender, payload.to] };
     case 'contract_call':
