@@ -25,7 +25,7 @@ export default defineConfig({
         inlineDynamicImports: true,
       },
     },
-    sourcemap: true,
+    sourcemap: 'hidden', // maps stay local; shipped JS carries no sourceMappingURL
     target: 'esnext',
     minify: true,
   },

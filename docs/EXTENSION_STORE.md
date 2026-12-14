@@ -233,6 +233,16 @@ Publish path: bump is already in `manifest.base.json` → `pnpm run publish:exte
 
 Publish path: bump is already in `manifest.base.json` → `pnpm run publish:extension` (draft by default; run by hand with your own Chrome Web Store credentials, never from CI).
 
+### What's new for 0.1.29 (Chrome Web Store / release zip)
+
+- **Native multisig** - create a multisig account, propose, approve and execute from the wallet; approvals commit to the proposal's action hash (#42, #45).
+- **Holdings fixes** - balances for the hashed-key token, multi-token and NFT templates, the fungible v5 runtime, and no stale layout cache for addresses with no code (#41, #43, #44).
+- **Cleaner store package** - the zip no longer ships `manifest.base.json` or dotfiles, and the shipped JS no longer references source maps that are not in the package (maps are now `hidden`).
+- `EXTENSION_RELEASE_VERSION` in `src/constants/chromeExtension.ts` stays on 0.1.27 until a newer GitHub release exists, so the site's download links keep working.
+- On Windows, run `pnpm run zip:extension` from PowerShell or cmd: Git Bash's GNU tar cannot write the zip.
+
+Publish path: bump is already in `manifest.base.json` → `pnpm run publish:extension` (draft by default; run by hand with your own Chrome Web Store credentials, never from CI).
+
 ---
 
 ## Part 3: References

@@ -36,7 +36,7 @@ export default defineConfig(({ mode }) => {
           assetFileNames: (a) => ((a.names?.[0] ?? a.name ?? '').endsWith('.css') ? 'popup-islands.css' : 'assets/[name]-[hash][extname]'),
         },
       },
-      sourcemap: true,
+      sourcemap: 'hidden', // maps stay local; shipped JS carries no sourceMappingURL
       target: 'esnext',
       minify: true,
     },
