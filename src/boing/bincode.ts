@@ -193,6 +193,14 @@ export function encodeMultisigAction(a: MultisigAction): Uint8Array {
   }
 }
 
+/** Rust `MULTISIG_ACTION_HASH_DOMAIN`. */
+export const MULTISIG_ACTION_HASH_DOMAIN = new TextEncoder().encode('boing.multisig.action.v1\0');
+
+/** Rust `multisig_action_hash`: `blake3(domain || bincode(action))`. A `multisig_approve` commits to it. */
+export function multisigActionHash(a: MultisigAction): Uint8Array {
+  return blake3(concatBytes([MULTISIG_ACTION_HASH_DOMAIN, encodeMultisigAction(a)]));
+}
+
 /** Encode TransactionPayload (u32 variant index + fields, per Rust enum order). */
 export function encodePayload(p: Payload): Uint8Array {
   switch (p.kind) {
@@ -343,10 +351,12 @@ export function encodePayload(p: Payload): Uint8Array {
         u64Bytes(p.expires_at, 'expires_at'),
       ]);
     case 'multisig_approve':
+      if (!p.action_hash) throw new Error('multisig_approve needs the action_hash of the proposal it approves');
       return concatBytes([
         enumTag(VARIANT_MULTISIG_APPROVE),
         need32(p.multisig, 'multisig'),
         u64Bytes(p.proposal_id, 'proposal_id'),
+        need32(p.action_hash, 'action_hash'),
       ]);
     case 'put_blob': {
       const retention =

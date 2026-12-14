@@ -11,7 +11,7 @@
  */
 import { rpcCall, isMethodNotFoundError } from './rpc';
 import { multisigAccountId, suggestedAccessList } from './accessList';
-import { MULTISIG_MAX_PROPOSAL_LIFETIME_SECS } from './bincode';
+import { MULTISIG_MAX_PROPOSAL_LIFETIME_SECS, multisigActionHash } from './bincode';
 import { buildSignedTransactionHex, signingChainIdForRpc } from './signing';
 import { fetchChainTxPage } from './chainTxHistory';
 import { formatNative } from './nativeUnit';
@@ -32,6 +32,8 @@ export interface MultisigProposalJson {
   approved_by: string[];
   expires_at: number;
   epoch: number;
+  /** `multisigActionHash` of `action`, 64 hex (node v0.1.36+). */
+  action_hash?: string;
 }
 
 export interface MultisigJson {
@@ -180,11 +182,38 @@ export interface MultisigPromptContext {
   /** The proposal being approved (approve only). */
   proposal?: {
     action: MultisigAction;
+    /** `multisigActionHash(action)`, which the approval must carry. */
+    actionHash: Uint8Array;
     approvals: number;
     expires_at: number;
   };
   /** This transaction runs the action (last approval, or a propose on a 1-of-N multisig). */
   runsNow: boolean;
+}
+
+const bytesHex = (u: Uint8Array) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('');
+
+/**
+ * The action hash an approval of `prop` must carry, computed from the decoded action. When the node
+ * also reports one, the two must agree: a mismatch means this wallet would encode the action
+ * differently from the chain, so it refuses rather than sign an approval the node would reject.
+ */
+export function proposalActionHash(prop: Pick<MultisigProposalJson, 'id' | 'action_hash'>, action: MultisigAction): Uint8Array {
+  const h = multisigActionHash(action);
+  if (prop.action_hash && hex0(prop.action_hash) !== bytesHex(h)) {
+    throw new Error(`Proposal #${prop.id}: the node's action hash does not match the action it reports, so the wallet will not approve it.`);
+  }
+  return h;
+}
+
+/**
+ * Fill in an approve payload's `action_hash` from the chain-read proposal (dApp requests may leave it
+ * out; `multisigPromptContext` has already refused one that disagrees). Other payloads pass through.
+ */
+export function withApprovalActionHash(tx: Transaction, ctx: MultisigPromptContext | undefined): Transaction {
+  if (tx.payload.kind !== 'multisig_approve') return tx;
+  if (!ctx?.proposal) throw new Error('The wallet could not read the proposal this approval is for.');
+  return { ...tx, payload: { ...tx.payload, action_hash: ctx.proposal.actionHash } };
 }
 
 /** Decode an RPC action using the raw base-unit amount (never the node's display string). */
@@ -223,11 +252,18 @@ export async function multisigPromptContext(rpcUrl: string, tx: Transaction): Pr
     throw new Error(`Proposal #${p.proposal_id.toString()} is not open on this multisig.`);
   }
   if (hasApproved(prop, me)) throw new Error(`You already approved proposal #${p.proposal_id.toString()}.`);
+  const action = multisigActionFromJson(prop.action);
+  const actionHash = proposalActionHash(prop, action);
+  if (p.action_hash && bytesHex(p.action_hash) !== bytesHex(actionHash)) {
+    throw new Error(
+      `This request approves a different action than proposal #${p.proposal_id.toString()} on chain (action hash mismatch), so it was refused.`
+    );
+  }
   return {
     threshold: m.threshold,
     ownerCount: m.owners.length,
     owners: m.owners.map(hex0),
-    proposal: { action: multisigActionFromJson(prop.action), approvals: prop.approvals, expires_at: prop.expires_at },
+    proposal: { action, actionHash, approvals: prop.approvals, expires_at: prop.expires_at },
     runsNow: isLastApproval(m, prop),
   };
 }

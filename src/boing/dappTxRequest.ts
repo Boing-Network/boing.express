@@ -982,7 +982,14 @@ export function transactionFromDappJson(
       const multisig = accountIdFromHex(String(o.multisig ?? ''));
       const proposal_id = parseU64Field(o.proposal_id ?? o.proposalId, 'proposal_id');
       if (proposal_id === 0n) throw new Error('multisig_approve proposal_id must be >= 1');
-      payload = { kind: 'multisig_approve', multisig, proposal_id };
+      // Optional: the wallet fills it from the chain-read proposal and refuses one that disagrees.
+      const rawHash = o.action_hash ?? o.actionHash;
+      let action_hash: Uint8Array | undefined;
+      if (rawHash != null && String(rawHash).trim() !== '') {
+        action_hash = hexToBytesFlexible(String(rawHash), 'action_hash');
+        if (action_hash.length !== 32) throw new Error('multisig_approve action_hash must be 32 bytes');
+      }
+      payload = action_hash ? { kind: 'multisig_approve', multisig, proposal_id, action_hash } : { kind: 'multisig_approve', multisig, proposal_id };
       break;
     }
     case 'put_blob':
