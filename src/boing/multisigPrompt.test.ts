@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildTransactionApprovalDetail, transactionSummary } from './dappTxRequest';
-import { multisigActionConfirmLines, multisigPromptContext, ownerChange } from './multisig';
-import { checkMultisigOwners } from './bincode';
+import { multisigActionConfirmLines, multisigPromptContext, ownerChange, withApprovalActionHash } from './multisig';
+import { checkMultisigOwners, encodePayload, multisigActionHash } from './bincode';
 import type { Transaction } from './types';
 
 // Independent audit 2026-12-13: an approve prompt must show what the proposal runs, from chain state.
@@ -11,11 +11,13 @@ const ME = 1;
 const MULTISIG = 3;
 const ATTACKER = 9;
 
-function approveTx(proposal = 7n): Transaction {
+function approveTx(proposal = 7n, action_hash?: Uint8Array): Transaction {
   return {
     nonce: 0n,
     sender: acct(ME),
-    payload: { kind: 'multisig_approve', multisig: acct(MULTISIG), proposal_id: proposal },
+    payload: action_hash
+      ? { kind: 'multisig_approve', multisig: acct(MULTISIG), proposal_id: proposal, action_hash }
+      : { kind: 'multisig_approve', multisig: acct(MULTISIG), proposal_id: proposal },
     access_list: { read: [], write: [] },
   };
 }
@@ -80,6 +82,38 @@ describe('multisig approve prompt', () => {
     await expect(multisigPromptContext('http://rpc.test', approveTx())).rejects.toThrow(/already approved/);
     stubMultisig(null);
     await expect(multisigPromptContext('http://rpc.test', approveTx())).rejects.toThrow(/not found/);
+  });
+});
+
+// Bridge hardening (node v0.1.36): an approval commits to the proposal's action hash.
+describe('multisig approve action hash', () => {
+  const hex = (u: Uint8Array) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('');
+  const chainHash = multisigActionHash({ kind: 'transfer', to: acct(ATTACKER), amount: 1000n });
+
+  it('fills the hash from the chain-read proposal and encodes it', async () => {
+    stubMultisig(base([open7]));
+    const tx = approveTx();
+    const ms = await multisigPromptContext('http://rpc.test', tx);
+    const bound = withApprovalActionHash(tx, ms);
+    expect(bound.payload.kind === 'multisig_approve' && hex(bound.payload.action_hash!)).toBe(hex(chainHash));
+    expect(hex(encodePayload(bound.payload)).endsWith(hex(chainHash))).toBe(true);
+  });
+
+  it('accepts a matching site-supplied hash and refuses a different one', async () => {
+    stubMultisig(base([open7]));
+    await expect(multisigPromptContext('http://rpc.test', approveTx(7n, chainHash))).resolves.toBeDefined();
+    await expect(multisigPromptContext('http://rpc.test', approveTx(7n, acct(6)))).rejects.toThrow(/different action/);
+  });
+
+  it('refuses when the node reports a hash that does not match its own action', async () => {
+    stubMultisig(base([{ ...open7, action_hash: hex(chainHash) }]));
+    await expect(multisigPromptContext('http://rpc.test', approveTx())).resolves.toBeDefined();
+    stubMultisig(base([{ ...open7, action_hash: '06'.repeat(32) }]));
+    await expect(multisigPromptContext('http://rpc.test', approveTx())).rejects.toThrow(/does not match/);
+  });
+
+  it('will not bind an approval without a proposal read', () => {
+    expect(() => withApprovalActionHash(approveTx(), undefined)).toThrow(/could not read/);
   });
 });
 

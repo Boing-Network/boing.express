@@ -15,6 +15,7 @@ import {
   multisigActionConfirmLines,
   multisigActionFromJson,
   multisigActiveAt,
+  proposalActionHash,
   proposalExpiry,
   sendMultisigPayload,
   type GetMultisigResult,
@@ -289,6 +290,7 @@ export function MultisigPanel(p: MultisigPanelProps) {
         kind: 'multisig_approve',
         multisig: accountIdFromHex(m.account),
         proposal_id: BigInt(prop.id),
+        action_hash: proposalActionHash(prop, multisigActionFromJson(prop.action)),
       });
       return r.txHash;
     });

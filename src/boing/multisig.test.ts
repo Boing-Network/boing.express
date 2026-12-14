@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodePayload } from './bincode';
+import { encodePayload, multisigActionHash } from './bincode';
 import { multisigAccountId } from './accessList';
 import { buildTransactionApprovalDetail, transactionFromDappJson, transactionSummary } from './dappTxRequest';
 import { chainRowToDisplay, type ChainTxRow } from './chainTxHistory';
@@ -18,7 +18,9 @@ const GOLDEN = {
     '2f00000003030303030303030303030303030303030303030303030303030303030303030000000004040404040404040404040404040404040404040404040404040404040404040500000000000000000000000000000000d2496b00000000',
   multisigProposeSetOwners:
     '2f000000030303030303030303030303030303030303030303030303030303030303030301000000010000000000000005050505050505050505050505050505050505050505050505050505050505050100d2496b00000000',
-  multisigApprove: '3000000003030303030303030303030303030303030303030303030303030303030303030700000000000000',
+  multisigApprove:
+    '30000000030303030303030303030303030303030303030303030303030303030303030307000000000000000606060606060606060606060606060606060606060606060606060606060606',
+  multisigTransferActionHash: 'bf3c7af09bd98ba88e97a0e81a72f8c5765d82f903713ab4b77b9478a9d4de12',
   multisigAccount: '39907b3a3d18f446d43ce69140ecd1d6cdd7e0125fed524846dbc197233d345d',
 };
 
@@ -45,7 +47,12 @@ describe('native multisig encoding (matches Rust golden vectors)', () => {
         })
       )
     ).toBe(GOLDEN.multisigProposeSetOwners);
-    expect(toHex(encodePayload({ kind: 'multisig_approve', multisig: acct(3), proposal_id: 7n }))).toBe(GOLDEN.multisigApprove);
+    expect(toHex(encodePayload({ kind: 'multisig_approve', multisig: acct(3), proposal_id: 7n, action_hash: acct(6) }))).toBe(
+      GOLDEN.multisigApprove
+    );
+    expect(toHex(multisigActionHash({ kind: 'transfer', to: acct(4), amount: 5n }))).toBe(GOLDEN.multisigTransferActionHash);
+    // The node refuses an approval without a hash, so the encoder does too.
+    expect(() => encodePayload({ kind: 'multisig_approve', multisig: acct(3), proposal_id: 7n })).toThrow(/action_hash/);
   });
 
   it('derives the multisig account id', () => {
@@ -130,8 +137,17 @@ describe('multisig dApp requests', () => {
   });
 
   it('multisig_approve matches the golden vector and refuses id 0', () => {
-    const tx = transactionFromDappJson({ type: 'multisig_approve', multisig: hexOf(3), proposal_id: '7' }, sender, 0n);
+    const tx = transactionFromDappJson(
+      { type: 'multisig_approve', multisig: hexOf(3), proposal_id: '7', action_hash: hexOf(6) },
+      sender,
+      0n
+    );
     expect(toHex(encodePayload(tx.payload))).toBe(GOLDEN.multisigApprove);
+    const noHash = transactionFromDappJson({ type: 'multisig_approve', multisig: hexOf(3), proposal_id: '7' }, sender, 0n);
+    expect(noHash.payload.kind === 'multisig_approve' && noHash.payload.action_hash).toBeUndefined();
+    expect(() =>
+      transactionFromDappJson({ type: 'multisig_approve', multisig: hexOf(3), proposal_id: '7', action_hash: '0x0606' }, sender, 0n)
+    ).toThrow(/32 bytes/);
     expect(tx.access_list.read.length).toBe(2);
     expect(transactionSummary(tx)).toMatch(/Approve proposal #7/);
     expect(() => transactionFromDappJson({ type: 'multisig_approve', multisig: hexOf(3), proposal_id: 0 }, sender, 0n)).toThrow(/>= 1/);

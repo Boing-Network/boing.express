@@ -19,7 +19,7 @@ import {
 import { buildSignedTransactionHex, signingChainIdForRpc } from '../boing/signing';
 import { withEstimatedGasLimit } from '../boing/gasLimit';
 import { approvalAmountContext } from '../boing/approvalAmounts';
-import { multisigPromptContext } from '../boing/multisig';
+import { multisigPromptContext, withApprovalActionHash } from '../boing/multisig';
 import { applyChosenTip, planTip, type TipPlan } from '../boing/tipPlan';
 import { FeeChooserState, LockedTip } from '../components/FeeChooser';
 import { buildAndSubmit } from '../boing/submitRetry';
@@ -188,15 +188,17 @@ export function WebSign() {
         const o = txReq as Record<string, unknown>;
         const explicit = o.nonce !== undefined && o.nonce !== null && String(o.nonce).trim() !== '';
         const nonce = explicit ? 0n : await network.getNonce(accountId);
-        const t = transactionFromDappJson(txReq, accountId, nonce);
+        const parsed = transactionFromDappJson(txReq, accountId, nonce);
         if (cancelled) return;
+        // Multisig propose/approve: show what the proposal does from chain state, or refuse.
+        const multisig = await multisigPromptContext(network.config.rpcUrl, parsed);
+        if (cancelled) return;
+        // An approval commits to the proposal's action hash, taken from the chain read above.
+        const t = withApprovalActionHash(parsed, multisig);
         const amountCtx = await approvalAmountContext(network.config.rpcUrl, t, wallet.privateKey);
         const plan = await planTip(network.config.rpcUrl, t, amountCtx);
         if (cancelled) return;
         const displayHint = dappDisplayHintFromJson(txReq);
-        // Multisig propose/approve: show what the proposal does from chain state, or refuse.
-        const multisig = await multisigPromptContext(network.config.rpcUrl, t);
-        if (cancelled) return;
         const promptOpts = { display: displayHint, multisig };
         setTipPlan(plan);
         setTx(t);

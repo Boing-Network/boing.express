@@ -76,7 +76,17 @@ export type Payload =
   /** Rust `MultisigPropose` (index 47): an owner proposes an action (counts as their approval). */
   | { kind: 'multisig_propose'; multisig: AccountId; action: MultisigAction; expires_at: bigint }
   /** Rust `MultisigApprove` (index 48): an owner approves; the action runs once approvals reach the threshold. */
-  | { kind: 'multisig_approve'; multisig: AccountId; proposal_id: bigint }
+  | {
+      kind: 'multisig_approve';
+      multisig: AccountId;
+      proposal_id: bigint;
+      /**
+       * `multisigActionHash` of the proposal's action (node v0.1.36+). The node refuses an approval
+       * whose hash does not match, so a signature can never approve a different action. Optional
+       * only while a dApp request is being prepared: encoding refuses it when it is missing.
+       */
+      action_hash?: Uint8Array;
+    }
   /** Rust `PutBlob` (index 21) — L1 media blob publish. */
   | {
       kind: 'put_blob';
