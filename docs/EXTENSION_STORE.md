@@ -233,6 +233,15 @@ Publish path: bump is already in `manifest.base.json` → `pnpm run publish:exte
 
 Publish path: bump is already in `manifest.base.json` → `pnpm run publish:extension` (draft by default; run by hand with your own Chrome Web Store credentials, never from CI).
 
+### What's new for 0.1.30 (Chrome Web Store / release zip)
+
+- **Validator node key** - the Validate tab's node key can now be shown and copied before registering, and Register stays disabled until you confirm you saved the key. The key is still never stored (#47).
+- `EXTENSION_RELEASE_VERSION` in `src/constants/chromeExtension.ts` stays on 0.1.27 until a newer GitHub release exists, so the site's download links keep working.
+
+Publish path: bump is already in `manifest.base.json` → `pnpm run publish:extension` (draft by default; run by hand with your own Chrome Web Store credentials, never from CI).
+
+---
+
 ### What's new for 0.1.29 (Chrome Web Store / release zip)
 
 - **Native multisig** - create a multisig account, propose, approve and execute from the wallet; approvals commit to the proposal's action hash (#42, #45).
