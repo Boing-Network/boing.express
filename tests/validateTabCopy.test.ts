@@ -22,4 +22,13 @@ describe('merged Validate tab', () => {
       }
     }
   });
+
+  it('node key field can be shown and copied before registering', () => {
+    const s = read('src/components/ValidatorPanel.tsx');
+    expect(s).toContain('data-testid="validator-node-key-toggle"');
+    expect(s).toContain('data-testid="validator-node-key-copy"');
+    expect(s).toMatch(/type=\{nodeKeyVisible \? 'text' : 'password'\}/);
+    expect(s).toContain('navigator.clipboard.writeText(key)');
+    expect(s).toContain('disabled={busy || !nodeIdPreview || !nodeKeySaved}');
+  });
 });

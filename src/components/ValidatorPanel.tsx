@@ -48,6 +48,9 @@ export function ValidatorPanel({ network, accountId, getPrivateKey, onSubmitted 
   const [loading, setLoading] = useState(true);
   const [nodeKeyInput, setNodeKeyInput] = useState('');
   const [generatedShown, setGeneratedShown] = useState(false);
+  const [nodeKeyVisible, setNodeKeyVisible] = useState(false);
+  const [nodeKeyCopied, setNodeKeyCopied] = useState(false);
+  const [nodeKeySaved, setNodeKeySaved] = useState(false);
   const [nodeIdPreview, setNodeIdPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -133,6 +136,7 @@ export function ValidatorPanel({ network, accountId, getPrivateKey, onSubmitted 
 
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
+    if (!nodeKeySaved) return;
     let seed: Uint8Array;
     try {
       seed = parseNodeSecretHex(nodeKeyInput);
@@ -146,6 +150,20 @@ export function ValidatorPanel({ network, accountId, getPrivateKey, onSubmitted 
     if (ok) {
       setNodeKeyInput('');
       setGeneratedShown(false);
+      setNodeKeyVisible(false);
+      setNodeKeyCopied(false);
+      setNodeKeySaved(false);
+    }
+  }
+
+  async function handleCopyNodeKey() {
+    const key = nodeKeyInput.trim();
+    if (!key) return;
+    try {
+      await navigator.clipboard.writeText(key);
+      setNodeKeyCopied(true);
+    } catch {
+      setError('Copy failed. Choose Show and select the key manually.');
     }
   }
 
@@ -154,6 +172,8 @@ export function ValidatorPanel({ network, accountId, getPrivateKey, onSubmitted 
     setNodeKeyInput(bytesToHex(seed));
     seed.fill(0);
     setGeneratedShown(true);
+    setNodeKeyCopied(false);
+    setNodeKeySaved(false);
   }
 
   const avail = registrationAvailability(report);
@@ -302,7 +322,7 @@ export function ValidatorPanel({ network, accountId, getPrivateKey, onSubmitted 
               <div className={styles.inputGroup}>
               <input
                 id="validator-node-key-input"
-                type="password"
+                type={nodeKeyVisible ? 'text' : 'password'}
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="64 hex characters"
@@ -310,6 +330,8 @@ export function ValidatorPanel({ network, accountId, getPrivateKey, onSubmitted 
                 onChange={(e) => {
                   setNodeKeyInput(e.target.value);
                   setGeneratedShown(false);
+                  setNodeKeyCopied(false);
+                  setNodeKeySaved(false);
                 }}
                 className={styles.input}
                 aria-label="Node key"
@@ -319,17 +341,50 @@ export function ValidatorPanel({ network, accountId, getPrivateKey, onSubmitted 
                 Generate
               </button>
               </div>
+              <div className={styles.qaButtonRow}>
+                <button
+                  type="button"
+                  className={styles.ghostBtn}
+                  onClick={() => setNodeKeyVisible((v) => !v)}
+                  disabled={!nodeKeyInput}
+                  aria-pressed={nodeKeyVisible}
+                  aria-controls="validator-node-key-input"
+                  data-testid="validator-node-key-toggle"
+                >
+                  {nodeKeyVisible ? 'Hide' : 'Show'}
+                </button>
+                <button
+                  type="button"
+                  className={styles.ghostBtn}
+                  onClick={() => void handleCopyNodeKey()}
+                  disabled={!nodeKeyInput.trim()}
+                  data-testid="validator-node-key-copy"
+                >
+                  {nodeKeyCopied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
               {generatedShown && (
                 <p className={styles.addressHint} data-testid="validator-generated-hint">
-                  Copy the key into your node config now — it cannot be recovered later.
+                  Copy the key into your node config now (BOING_VALIDATOR_KEY). It is never saved, so it won&apos;t be shown again once you register or close the wallet.
                 </p>
+              )}
+              {nodeIdPreview && (
+                <label className={styles.addressHint} data-testid="validator-node-key-saved">
+                  <input
+                    type="checkbox"
+                    checked={nodeKeySaved}
+                    onChange={(e) => setNodeKeySaved(e.target.checked)}
+                    data-testid="validator-node-key-saved-checkbox"
+                  />{' '}
+                  I&apos;ve saved my node key. It won&apos;t be shown again after I register.
+                </label>
               )}
               {nodeIdPreview && (
                 <p className={styles.addressHint} data-testid="validator-node-id">
                   Node id: <code className={styles.inlineCode}>{short(nodeIdPreview)}</code>
                 </p>
               )}
-              <button type="submit" className={`${styles.primary} ${styles.fullWidth}`} disabled={busy || !nodeIdPreview} data-testid="validator-register">
+              <button type="submit" className={`${styles.primary} ${styles.fullWidth}`} disabled={busy || !nodeIdPreview || !nodeKeySaved} data-testid="validator-register">
                 {busy ? 'Submitting…' : `Register (${bondBoing(open?.bond_boing, open?.bond)} BOING)`}
               </button>
             </form>
