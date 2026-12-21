@@ -58,8 +58,10 @@ Set these in Cloudflare Pages **Build → Environment variables** (baked in at b
 
 ## ☁️ Cloudflare (boing.express)
 
-- Pages project, build `pnpm build`, output `dist`, domain **boing.express**
-- GitHub Actions deploys on `main`. Secrets: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`
+The public wallet runs on our own server. Merging to `main` runs CI. Publishing the wallet to our server is a separate step.
+
+To refresh the `boing-wallet` Pages copy, open **Actions**, select **Deploy to Cloudflare Pages**, choose **Run workflow** and select `main`. The workflow builds `dist` with `pnpm build` and uses the repository secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
+
 - Optional RPC gateway: `pnpm run gateway:deploy` — see [docs/RPC_GATEWAY.md](docs/RPC_GATEWAY.md)
 
 ```bash

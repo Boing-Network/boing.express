@@ -1,20 +1,14 @@
-# Deploy Boing Wallet to Cloudflare Pages on push to main.
-# Requires repo secrets: CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN
-#
-# If deployments don't run on push:
-# - Settings → Actions → General: ensure "Allow all actions" (or allow this workflow)
-# - Ensure default branch is main and the push was to main
-# - Check Actions tab for any run (success or failure); use "Run workflow" to trigger manually
+# Manually publish the wallet copy to Cloudflare Pages.
+# Requires repo secrets CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.
 
 name: Deploy to Cloudflare Pages
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

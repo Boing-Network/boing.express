@@ -1,5 +1,5 @@
 # PR / push CI for Boing Express (web + extension source).
-# Deploy workflows stay on main only; this job is the PR gate.
+# Cloudflare deployments run separately by manual dispatch on main.
 
 name: CI
 
