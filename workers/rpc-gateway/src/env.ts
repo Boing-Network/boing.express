@@ -9,7 +9,7 @@ export interface Env {
   GATEWAY_CORS_ORIGIN?: string;
   /**
    * When > 0, successful upstream JSON-RPC responses (HTTP 200) may be cached for this many seconds.
-   * Cache key ignores JSON-RPC `id` fields so the same logical query hits the same entry.
+   * Only single reads with matching request and response IDs are cached.
    */
   GATEWAY_CACHE_TTL_SECONDS?: string;
   /**

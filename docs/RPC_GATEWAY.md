@@ -111,7 +111,7 @@ Included by default: **`boing_health`**, **`boing_listDexPools`**, **`boing_list
 
 ## Caching and rate limits
 
-- **Built-in:** Set **`GATEWAY_CACHE_TTL_SECONDS`** and **`GATEWAY_RATE_LIMIT_PER_MINUTE`** in **`wrangler.toml`** `[vars]` or in the Cloudflare dashboard. Cached RPC responses include **`X-Gateway-Cache: HIT` | `MISS`**. The cache key is derived from the JSON-RPC body **after stripping `id` fields**; **`params`** still distinguish `factory`, `cursor`, `limit`, `light`, filters, etc.
+- **Built-in:** Set **`GATEWAY_CACHE_TTL_SECONDS`** and **`GATEWAY_RATE_LIMIT_PER_MINUTE`** in **`wrangler.toml`** `[vars]` or in the Cloudflare dashboard. Cached RPC responses include **`X-Gateway-Cache: HIT` | `MISS`**. The key includes the complete request, including `id` and `params`. Only successful single reads from the default read-only list with matching string or safe integer IDs are cached. Batches, notifications, errors and custom methods bypass the cache.
 - **Distributed rate limits:** **`workers/rpc-gateway/wrangler.toml`** binds **`RATE_LIMIT_KV`** to the **`BOING_EXPRESS_GATEWAY_RL`** namespace. Forks / other Cloudflare accounts must create their own namespace and replace the **`id`** (or remove the binding and set **`GATEWAY_RATE_LIMIT_PER_MINUTE`** to **`0`**).
 - **Upstream limits:** Call **`boing_health`** and use **`rpc_surface`** when sizing clients. Prefer **cursor pagination** with moderate **`limit`** instead of tight loops at **`limit=500`**.
 
