@@ -8,15 +8,11 @@
 name: Deploy RPC gateway Worker
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'workers/rpc-gateway/**'
-      - '.github/workflows/deploy-gateway.yml'
   workflow_dispatch:
 
 jobs:
   deploy-gateway:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

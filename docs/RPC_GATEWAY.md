@@ -128,7 +128,7 @@ pnpm run gateway:deploy # wrangler deploy (secrets must be set in the target acc
 
 ## GitHub Actions
 
-Workflow **[`.github/workflows/deploy-gateway.yml`](../.github/workflows/deploy-gateway.yml)** runs on pushes to **`main`** that touch **`workers/rpc-gateway/**`**, and on **workflow_dispatch**. It uses the same **`CLOUDFLARE_API_TOKEN`** and **`CLOUDFLARE_ACCOUNT_ID`** secrets as the Pages deploy workflow. Worker **secrets** (`BOING_UPSTREAM_RPC_URL`, optional `GATEWAY_API_KEY`) are **not** set by CI; configure them once in the Cloudflare dashboard (or via `wrangler secret put`).
+In GitHub Actions, select **Deploy RPC gateway Worker**, choose **Run workflow** and select `main`. The [gateway workflow](../.github/workflows/deploy-gateway.yml) runs only on manual dispatch from that branch. It uses the same **`CLOUDFLARE_API_TOKEN`** and **`CLOUDFLARE_ACCOUNT_ID`** secrets as the Pages deploy workflow. Worker **secrets** (`BOING_UPSTREAM_RPC_URL`, optional `GATEWAY_API_KEY`) are **not** set by CI; configure them once in the Cloudflare dashboard (or via `wrangler secret put`).
 
 Optional: override **`GATEWAY_CACHE_TTL_SECONDS`** / **`GATEWAY_RATE_LIMIT_PER_MINUTE`** per environment using Wrangler **[vars]** in the dashboard or `wrangler.toml`.
 
