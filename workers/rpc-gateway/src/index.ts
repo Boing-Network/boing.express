@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 
 import { denyReasonForPayload, parseAllowlist } from './allowlist';
-import { cacheRequestForRpcBody } from './cacheRpc';
+import { cacheableRead, cacheRequestForRpcBody, successfulReply } from './cacheRpc';
 import type { Env } from './env';
 import { OPENAPI_GATEWAY_SPEC } from './openapi';
 import { rateLimitResponseIfExceeded } from './rateLimit';
@@ -143,7 +143,8 @@ export default {
 
     // Cache hits are served before rate limiting so they cost no KV write (and no upstream call).
     const cacheTtl = parseCacheTtlSeconds(env.GATEWAY_CACHE_TTL_SECONDS);
-    const cacheReq = cacheTtl > 0 ? await cacheRequestForRpcBody(url.origin, parsed) : null;
+    const read = cacheTtl > 0 && cacheableRead(parsed) ? parsed : null;
+    const cacheReq = read ? await cacheRequestForRpcBody(url.origin, read) : null;
     if (cacheReq) {
       const cached = await caches.default.match(cacheReq);
       if (cached) {
@@ -180,7 +181,7 @@ export default {
     outHeaders.set('X-Gateway-Cache', 'MISS');
     mergeCors(outHeaders, env);
 
-    if (cacheTtl > 0 && cacheReq && upstreamRes.status === 200) {
+    if (read && cacheReq && upstreamRes.status === 200 && successfulReply(text, read.id)) {
       const toCacheHeaders = new Headers(outHeaders);
       toCacheHeaders.set('Cache-Control', `public, max-age=${cacheTtl}`);
       toCacheHeaders.delete('X-Gateway-Cache');

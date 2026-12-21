@@ -1,25 +1,22 @@
-/** Strip JSON-RPC `id` so identical logical requests share a cache entry. */
-export function stripJsonRpcIds(body: unknown): unknown {
-  if (Array.isArray(body)) {
-    return body.map((item) => stripOne(item));
-  }
-  return stripOne(body);
+import { DEFAULT_GATEWAY_METHOD_ALLOWLIST } from './allowlist';
+
+const readMethods = new Set<string>(DEFAULT_GATEWAY_METHOD_ALLOWLIST);
+
+/** Whole responses include the caller's ID. Never share them across IDs. */
+export function cacheableRead(body: unknown): body is { id: string | number } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const { method, id, jsonrpc } = body as Record<string, unknown>;
+  return jsonrpc === '2.0' && typeof method === 'string' && readMethods.has(method) &&
+    (typeof id === 'string' || (typeof id === 'number' && Number.isSafeInteger(id)));
 }
 
-function stripOne(entry: unknown): unknown {
-  if (entry == null || typeof entry !== 'object' || Array.isArray(entry)) {
-    return entry;
+export function successfulReply(text: string, id: string | number): boolean {
+  try {
+    const reply = JSON.parse(text);
+    return reply?.jsonrpc === '2.0' && reply.id === id && 'result' in reply && !('error' in reply);
+  } catch {
+    return false;
   }
-  const o = entry as Record<string, unknown>;
-  if (!('method' in o)) {
-    return entry;
-  }
-  const { id: _ignored, ...rest } = o;
-  return rest;
-}
-
-export function cacheKeySourceString(body: unknown): string {
-  return JSON.stringify(stripJsonRpcIds(body));
 }
 
 export async function sha256Hex(input: string): Promise<string> {
@@ -29,7 +26,7 @@ export async function sha256Hex(input: string): Promise<string> {
 
 /** Synthetic GET request used only as a Cache API key for POST /v1/rpc bodies. */
 export async function cacheRequestForRpcBody(workerOrigin: string, body: unknown): Promise<Request> {
-  const digest = await sha256Hex(cacheKeySourceString(body));
+  const digest = await sha256Hex(JSON.stringify(body));
   const base = workerOrigin.replace(/\/$/, '');
-  return new Request(`${base}/__internal/rpc-cache/${digest}`, { method: 'GET' });
+  return new Request(`${base}/__internal/rpc-cache-v2/${digest}`, { method: 'GET' });
 }
