@@ -103,3 +103,11 @@ When **boing.network** adds or changes JSON-RPC methods that dApps expect throug
 3. This file and **WALLET_CONNECTION_AND_API.md**.
 
 DEX discovery (**`boing_listDexPools`**, **`boing_listDexTokens`**, **`boing_getDexToken`**) follows the same update pattern.
+
+## Game and NFT transaction previews
+
+The web and extension approval screens decode the reference collection transfer, single-token approval and revocation inputs. A selector shared by a fungible allowance and a collection-wide operator approval displays both interpretations. Check the collection and spender before granting access. A one-item sale only needs approval for that token and listing.
+
+For a BOING_GAME_BUY_V1 purchase, compare the collection, token ID, seller, BOING price and last valid block against the listing. Reject a malformed purchase or a mismatch between the declared price and attached value. Preview warnings are advisory. Contract input can be imitated. Verify the deployed code independently with verifyGameListing from the matching network SDK source before requesting a signature. The wallet does not establish ownership, finality or settlement from these labels.
+
+These previews require a wallet build containing the game changes. See the [game integration guide](https://github.com/Boing-Network/boing.network/blob/main/docs/GAME-INTEGRATION.md) for settlement checks and network reset handling.
