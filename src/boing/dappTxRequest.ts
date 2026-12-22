@@ -10,7 +10,7 @@ import { accountIdFromHex, accountIdToHex, formatAddress, MAX_BATCH_CALLS } from
 import { emptyAccessList, multisigAccountId, suggestedAccessList } from './accessList';
 import { checkMultisigOwners, MULTISIG_MAX_PROPOSAL_LIFETIME_SECS } from './bincode';
 import { parseReferenceMintBatchTokenIds } from './referenceNft';
-import { describeCalldataIntent } from './calldataIntent';
+import { describeCalldataIntent, gameIntent } from './calldataIntent';
 import { ownerChange, ownerChangeLines, type MultisigPromptContext } from './multisig';
 
 export { dappDisplayHintFromJson, describeCalldataIntent } from './calldataIntent';
@@ -338,7 +338,10 @@ export function transactionSummary(tx: Transaction, ctx?: NativeAmountContext, o
   const tipAndGas = tx.gasLimit != null && tx.gasLimit > 0n ? `${tip} | gas limit ${tx.gasLimit.toString()}` : tip;
   const display = opts?.display?.trim();
   // A site's own text never replaces the summary of a multisig tx: it moves shared funds.
-  if (display && !isMultisigPayload(tx.payload)) {
+  const game = tx.payload.kind === 'contract_call'
+    ? gameIntent(tx.payload.calldata, {value: tx.payload.value, decimals: d})
+    : tx.payload.kind === 'batch' && tx.payload.calls.some(c => c.kind === 'contract_call' && gameIntent(c.calldata));
+  if (display && !game && !isMultisigPayload(tx.payload)) {
     return `Boing tx | From ${from} | Nonce ${n} | ${display}${tipAndGas}`;
   }
   const p = tx.payload;
@@ -520,7 +523,10 @@ export function buildTransactionApprovalDetail(
   ];
   if (display) {
     rows.push({
-      label: isMultisigPayload(tx.payload) ? 'Site says (unverified)' : 'Intent',
+      label: isMultisigPayload(tx.payload) || (tx.payload.kind === 'contract_call' &&
+        gameIntent(tx.payload.calldata, {value:tx.payload.value, decimals:d})) ||
+        (tx.payload.kind === 'batch' && tx.payload.calls.some(c=>c.kind==='contract_call' && gameIntent(c.calldata)))
+        ? 'Site says (unverified)' : 'Intent',
       value: display,
     });
   }

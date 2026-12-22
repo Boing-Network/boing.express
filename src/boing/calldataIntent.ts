@@ -73,6 +73,8 @@ export function describeCalldataIntent(
   calldata: Uint8Array,
   opts?: { value?: bigint; decimals?: number }
 ): CalldataIntent | null {
+  const game = gameIntent(calldata, opts);
+  if (game) return game;
   const sel = selectorByte(calldata);
   if (sel == null) return null;
   const value = opts?.value;
@@ -253,5 +255,52 @@ export function describeCalldataIntent(
   const mt = decodeMultiTokenCalldata(calldata);
   if (mt) return describeMultiTokenCall(mt);
 
+  return null;
+}
+
+const gameTag = new Uint8Array(32);
+gameTag.set(new TextEncoder().encode('BOING_GAME_BUY_V1'));
+
+/** Decode declared terms only. Arbitrary bytecode can use the same ABI. */
+export function gameIntent(data: Uint8Array, opts?: { value?: bigint; decimals?: number }): CalldataIntent | null {
+  const selector = selectorByte(data);
+  const hex = (index: number) => addr(readAccountWord(data, index)!);
+  const warning = { label: 'Verification', value: 'Decoded input only. Verify the contract and listing independently.' };
+  if (gameTag.every((v, i) => data[i] === v)) {
+    const price = readU128Word(data, 4);
+    const end = readU128Word(data, 5);
+    if (data.length !== 192 || !price || !end || end >= 1n << 64n || data.slice(128,144).some(Boolean) || data.slice(160,184).some(Boolean)) {
+      return { action: 'Invalid sale', summary: 'Malformed NFT purchase. Do not sign.', rows: [warning] };
+    }
+    const decimals = opts?.decimals ?? BOING_BASE_DECIMALS;
+    const amount = formatNative(price, decimals, decimals) + ' BOING';
+    const mismatch = opts?.value !== price;
+    return {
+      action: 'NFT purchase',
+      summary: mismatch ? 'NFT price differs from attached BOING. Do not sign.' : 'Buy NFT for ' + amount + ' from ' + hex(2),
+      rows: [
+        { label: 'NFT collection', value: hex(1) }, { label: 'Token ID', value: hex(3) },
+        { label: 'Seller', value: hex(2) }, { label: 'Listing price', value: amount },
+        { label: 'Last valid block', value: String(end) }, warning,
+      ],
+    };
+  }
+  if (data.length !== 96) return null;
+  if (selector === 4 || selector === 7) {
+    const clear = selector === 7 && !data.slice(32,64).some(Boolean);
+    const action = selector === 4 ? 'Transfer NFT' : clear ? 'Revoke NFT approval' : 'Approve one NFT';
+    return { action, summary: 'Possible NFT action: ' + action + (clear ? '' : ' to ' + hex(1)),
+      rows: [{ label: selector === 4 ? 'Recipient' : 'Spender', value: hex(1) },
+             { label: 'Token ID', value: hex(2) }, warning] };
+  }
+  // The fungible allowance and NFT operator selectors overlap.
+  if (selector === 8 && !data.slice(64,95).some(Boolean) && data[95]! <= 1) {
+    const grant = data[95] === 1;
+    return { action: 'Approval', summary: grant
+      ? 'May grant control of ALL collection NFTs to ' + hex(1)
+      : 'May revoke NFT operator or clear token allowance for ' + hex(1),
+      rows: [{label: 'Operator or spender', value: hex(1)},
+        {label: 'Alternative interpretation', value: 'Fungible allowance of ' + data[95] + ' base units'}, warning] };
+  }
   return null;
 }

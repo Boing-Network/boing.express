@@ -118,3 +118,25 @@ describe('approval detail with display + decode', () => {
     expect(d.summaryLine).toMatch(/Swap 3/);
   });
 });
+
+describe('game transaction terms', () => {
+  const tag = new Uint8Array(32);
+  tag.set(new TextEncoder().encode('BOING_GAME_BUY_V1'));
+  const purchase = concat(tag, S, SPENDER, wordU128(42n), wordU128(10n ** 18n), wordU128(100n));
+  it('shows actual terms even if a site claims a free mint', () => {
+    const t = tx({ kind: 'contract_call', contract: S, calldata: purchase, value: 10n ** 18n });
+    const d = buildTransactionApprovalDetail(t, { decimals: 18 }, {display:'Free mint'});
+    expect(d.summaryLine).toContain('Buy NFT');
+    expect(d.summaryLine).not.toContain('Free mint');
+    expect(d.rows.find(r=>r.value==='Free mint')?.label).toBe('Site says (unverified)');
+    expect(d.rows.find(r=>r.label==='Last valid block')?.value).toBe('100');
+    expect(d.rows.find(r=>r.label==='Token ID')?.value).toMatch(/002a$/);
+  });
+  it('flags inconsistent value, malformed terms and broad approvals', () => {
+    expect(describeCalldataIntent(purchase,{value:9n})?.summary).toContain('Do not sign');
+    expect(describeCalldataIntent(purchase.slice(0,96))?.summary).toContain('Malformed');
+    expect(describeCalldataIntent(concat(wordSel(8),S,wordU128(1n)))?.summary).toContain('ALL');
+    expect(describeCalldataIntent(concat(wordSel(7),S,wordU128(7n)))?.summary).toContain('Approve one');
+    expect(describeCalldataIntent(concat(wordSel(4),S,wordU128(7n)))?.summary).toContain('Transfer NFT');
+  });
+});
