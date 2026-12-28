@@ -1473,7 +1473,7 @@ export function Dashboard() {
               <section className={styles.section}>
                 <h2 className={styles.sectionTitle}>Testnet faucet</h2>
                 <p className={styles.faucetHint}>
-                  Get testnet BOING for development and testing (one request per 60 seconds). Same faucet as boing.network/faucet, which also has wallet onboarding.
+                  The public faucet provides 20 testnet BOING per address every 24 hours, with up to three regular claims per IP address in that period. Testnet tokens have no monetary value.
                 </p>
                 <div className={styles.faucetRow}>
                   {network.faucetRequest ? (
