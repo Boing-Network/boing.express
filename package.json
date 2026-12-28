@@ -61,14 +61,16 @@
   "pnpm": {
     "overrides": {
       "undici@7": "^7.29.1",
-      "ws@8": "^8.21.0",
+      "ws@8": "^8.23.0",
       "sharp": "^0.35.5",
       "rollup@4": "^4.59.0",
       "postcss@8": "^8.5.23",
       "nanoid@3": "^3.3.12",
       "browserslist": "^4.28.7",
       "baseline-browser-mapping": "^2.11.0",
-      "@babel/core": "^7.29.6"
+      "@babel/core": "^7.29.6",
+      "semver@6": "^6.3.2",
+      "semver@7": "^7.8.6"
     }
   }
 }
