@@ -11,5 +11,13 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    rollupOptions: {
+      output: {
+        // Keep the on-demand QR decoder separate from the shared web dependencies.
+        manualChunks(id) {
+          if (id.includes('/node_modules/') && !id.includes('/jsqr/')) return 'vendor';
+        },
+      },
+    },
   },
 });

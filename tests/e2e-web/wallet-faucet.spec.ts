@@ -25,7 +25,7 @@ test.describe('testnet faucet + staking guidance (mocked RPC)', () => {
     await page.getByTestId('wallet-tab-faucet').click();
     await page.getByRole('button', { name: 'Request testnet BOING' }).click();
     const ok = page.getByTestId('faucet-success');
-    await expect(ok).toContainText('10 BOING requested from the testnet faucet');
+    await expect(ok).toContainText('20 BOING requested from the testnet faucet');
     await expect(ok.getByRole('link', { name: 'View on Boing Observer' })).toHaveAttribute('href', /boing\.observer\/account\//);
     await expect(ok).toContainText('Transfer tab');
     const shot = process.env.FAUCET_SCREENSHOT;
@@ -37,7 +37,7 @@ test.describe('testnet faucet + staking guidance (mocked RPC)', () => {
     await importWallet(page);
     await page.getByTestId('wallet-tab-faucet').click();
     await page.getByRole('button', { name: 'Request testnet BOING' }).click();
-    await expect(page.getByText(/Faucet cooldown: try again in 42 seconds\. \(one request per address every 60 seconds\)/)).toBeVisible();
+    await expect(page.getByText(/Faucet cooldown: try again in 42 seconds\. \(one request per address every 24 hours\)/)).toBeVisible();
   });
 
   test('one Validate tab: validator path first, bond stake secondary, no 10k minimum claim', async ({ context, page }) => {
