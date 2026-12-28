@@ -94,7 +94,7 @@ export interface BoingMockOptions {
    * Hex args arrive lowercase without 0x. Use for mocked token balances / NFT owner slots.
    */
   storage?: (contractHex: string, keyHex: string) => string | null;
-  /** boing_faucetRequest behaviour (default: ok, 10 BOING). */
+  /** boing_faucetRequest behaviour (default: ok, 20 BOING). */
   faucet?: 'ok' | 'cooldown' | 'empty';
   /** `boing_getValidators` result (called each time, so it can depend on submitted txs). Omit: Method not found. */
   validators?: () => unknown;
@@ -279,7 +279,7 @@ export async function installBoingNetworkMocks(context: BrowserContext, opts: Bo
         } else if (opts.faucet === 'empty') {
           await fulfillJsonRpc(route, JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: 'Faucet balance too low.' } }));
         } else {
-          await fulfillJsonRpc(route, jsonRpcResult(id, { ok: true, amount: 10, tip_height: 84, connected_peers: 0, message: 'Check your wallet; tx is in the mempool.' }));
+          await fulfillJsonRpc(route, jsonRpcResult(id, { ok: true, amount: 20, tip_height: 84, connected_peers: 0, message: 'Check your wallet; tx is in the mempool.' }));
         }
         return;
       case 'boing_listDexPools':
