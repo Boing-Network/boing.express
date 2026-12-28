@@ -22,7 +22,7 @@ export const DOCS: Record<string, Doc> = {
         </ol>
         <h2>Networks</h2>
         <p>
-          You can switch between <strong>Testnet</strong> and <strong>Mainnet</strong> in the wallet header. Testnet is the current public onboarding network; mainnet support should be treated as configurable until official mainnet RPC metadata is published in <strong>boing.network</strong>.
+          Use the <strong>public testnet</strong> (chain ID 6913). Testnet BOING has no monetary value and balances can reset. Mainnet beta (6914) is postponed with no launch date.
         </p>
         <h2>Next steps</h2>
         <ul>
@@ -52,11 +52,11 @@ export const DOCS: Record<string, Doc> = {
         </p>
         <h2>Send</h2>
         <p>
-          To send BOING, enter the recipient’s address (64 hex characters or 0x…) and the amount in BOING (e.g. 1 or 0.5). Use “Max” to send your full balance. On Mainnet, a warning appears when you enter an amount — real BOING may be at risk. After a successful send, copy the tx hash for support or future explorer deep links.
+          To send BOING, enter the recipient’s address (64 hex characters or 0x…) and the amount in BOING (e.g. 1 or 0.5). Leave enough BOING for the network fee and any optional tip. One BOING has 18 decimal places. Check the fee estimate before signing, then open the transaction hash in Boing Observer to check its status.
         </p>
         <h2>Testnet faucet</h2>
         <p>
-          On Testnet, you can request test BOING for your address. Use the “Request testnet BOING” button in the wallet, or open the Boing Network faucet page and paste your address.
+          The public faucet provides 20 testnet BOING per address every 24 hours, with up to three regular claims per IP address in that period. Use the “Request testnet BOING” button in the wallet, or open the Boing Network faucet page and paste your address.
         </p>
         <p>
           <a href="https://boing.network/faucet" target="_blank" rel="noopener noreferrer">Boing Network Faucet →</a>
@@ -115,7 +115,7 @@ export const DOCS: Record<string, Doc> = {
           <li><strong>Back up your key</strong> — When you create a wallet, save the private key in a safe place. If you lose the key and the encrypted copy in this browser, the funds are unrecoverable.</li>
           <li><strong>Use a strong password</strong> — The password encrypts your key in storage. Prefer a long, unique password.</li>
           <li><strong>Phishing</strong> — Only use the official site (boing.express) and the official extension. Don’t enter your key or password on other sites.</li>
-          <li><strong>Testnet first</strong> — Use Testnet and the faucet to get comfortable before using mainnet funds.</li>
+          <li><strong>Testnet only</strong> — Use a dedicated test wallet and keep your recovery phrase private.</li>
         </ul>
         <h2>Technical details</h2>
         <p>
@@ -138,7 +138,7 @@ export const DOCS: Record<string, Doc> = {
         <p>Yes. The project is available on GitHub; you can build and run it yourself.</p>
 
         <h2>Which networks are supported?</h2>
-        <p>Boing Testnet and Boing Mainnet. You can switch between them in the wallet. More networks may be added later.</p>
+        <p>Boing public testnet (6913) is live. A mainnet entry in the network settings does not indicate a launch.</p>
 
         <h2>Where can I get test BOING?</h2>
         <p>Use the testnet faucet from the wallet (“Request testnet BOING”) or open the <a href="https://boing.network/faucet" target="_blank" rel="noopener noreferrer">Boing Network faucet page</a> and enter your address.</p>
@@ -184,18 +184,18 @@ export const DOCS: Record<string, Doc> = {
         </p>
         <h2>Current status</h2>
         <p>
-          The wallet supports create/import, send/receive, reference NFT view/transfer, testnet faucet, staking (Bond/Unbond), and network switching. All features use real RPC calls against <code>https://testnet-rpc.boing.network</code> — nothing is simulated. Mainnet should be treated as configurable until official launch metadata is published.
+          Create or import a wallet, send and receive BOING, view and transfer reference NFTs, request test funds and manage staking on the public testnet. The public RPC is <code>https://testnet-rpc.boing.network</code>. Mainnet is not live.
         </p>
         <h2>Node vs boing.express</h2>
         <p>
-          A <strong>node</strong> (<code>boing-node</code>) runs the chain and stakes. It dials public bootnodes at <code>/ip4/169.155.48.188/tcp/4001</code> and <code>/ip4/109.105.220.118/tcp/4001</code> (hosted Fly pair) to join the testnet. <strong>boing.express</strong> is the wallet — it needs RPC endpoints for balance and transactions. Both use the same live Boing Network infrastructure.
+          A <strong>node</strong> follows the chain. For current bootnodes and validator requirements, see the testnet guide below. The wallet uses RPC to read balances and submit signed transactions. You do not need to run a node to use it.
         </p>
-        <h2>Priorities</h2>
+        <h2>Wallet features</h2>
         <ul>
-          <li>Chrome extension listing — in Chrome Web Store review; use the web wallet at boing.express, or Load unpacked from the{' '}<a href={EXTENSION_RELEASE_ZIP_URL}>{EXTENSION_RELEASE_VERSION} release zip</a></li>
+          <li>Use the web wallet at boing.express or load the unpacked extension from the{' '}<a href={EXTENSION_RELEASE_ZIP_URL}>{EXTENSION_RELEASE_VERSION} release zip</a></li>
           <li>Staking UI (Bond/Unbond) — implemented</li>
           <li>Backup reminder for new wallets — implemented</li>
-          <li>Explorer tx deep links — pending stable route on boing.observer</li>
+          <li>Open account and transaction links directly in Boing Observer</li>
         </ul>
         <h2>Links</h2>
         <ul>
@@ -215,7 +215,7 @@ export const DOCS: Record<string, Doc> = {
           <li><a href="https://boing.network" target="_blank" rel="noopener noreferrer">Boing Network</a> — Official site</li>
           <li><a href="https://boing.network/faucet" target="_blank" rel="noopener noreferrer">Faucet</a> — Testnet BOING</li>
           <li><a href="https://boing.observer" target="_blank" rel="noopener noreferrer">Boing Observer</a> — Explorer</li>
-          <li><a href="https://boing.network/docs/rpc-api" target="_blank" rel="noopener noreferrer">RPC API</a> — Network API docs</li>
+          <li><a href="https://docs.boing.network/developers/rpc/" target="_blank" rel="noopener noreferrer">RPC API</a> — Network API docs</li>
           <li><a href="https://discord.gg/K3w9nbUw4N" target="_blank" rel="noopener noreferrer">Discord</a> — Community chat</li>
         </ul>
         <h2>Boing Express</h2>
@@ -229,7 +229,7 @@ export const DOCS: Record<string, Doc> = {
         <p>For reference (used by the wallet):</p>
         <ul>
           <li>Testnet: <code>https://testnet-rpc.boing.network</code></li>
-          <li>Mainnet: configure the official public RPC here when it is published</li>
+          <li>Mainnet beta: postponed. No public mainnet RPC is available.</li>
         </ul>
       </>
     ),

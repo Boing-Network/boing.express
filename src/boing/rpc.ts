@@ -320,8 +320,8 @@ export function faucetRequest(rpcUrl: string, hexAccountId: string): Promise<unk
     if (code === -32016 || msg.includes('Rate limit') || msg.includes('cooldown')) {
       throw new Error(
         msg.toLowerCase().includes('faucet cooldown')
-          ? `${msg} (one request per address every 60 seconds)`
-          : 'Faucet cooldown: one request per address every 60 seconds. Try again in a minute.'
+          ? `${msg} (one request per address every 24 hours)`
+          : 'Faucet cooldown: one request per address every 24 hours. The public faucet also limits regular claims to three per IP address every 24 hours.'
       );
     }
     if (msg.includes('Method not found')) throw new Error('Faucet is not enabled on this network.');
