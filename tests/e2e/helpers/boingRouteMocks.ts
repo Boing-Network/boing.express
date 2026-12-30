@@ -189,6 +189,10 @@ export async function installBoingNetworkMocks(context: BrowserContext, opts: Bo
       return;
     }
 
+    if (Array.isArray(payload) && payload.every(row => row.method === 'boing_getBlockByHeight')) {
+      await fulfillJsonRpc(route, JSON.stringify(payload.map(row => ({ jsonrpc: '2.0', id: row.id, result: null }))));
+      return;
+    }
     const { method, id } = payload;
 
     if (opts.rpc && method) {

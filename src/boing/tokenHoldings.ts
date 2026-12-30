@@ -315,13 +315,14 @@ export async function loadTokenHoldings(options: {
   dexMaxPages?: number;
   poolMaxPages?: number;
   probeConcurrency?: number;
+  onWatched?: (rows: TokenHolding[]) => void;
   /** Skip cache read (still writes). */
   bypassCache?: boolean;
   extraCandidates?: Array<{ tokenHex: string; symbol?: string; name?: string; decimals?: number }>;
 }): Promise<{ holdings: TokenHolding[]; meta: TokenHoldingsLoadMeta }> {
   const owner = normalizeHex64(options.ownerHex);
   const networkId = options.networkId ?? '';
-  const ck = cacheKey(options.rpcUrl, owner, networkId || '_');
+  const ck = cacheKey(options.rpcUrl, owner, networkId || '_') + (options.includeDeployScan === false ? '|quick' : '');
   if (!options.bypassCache) {
     const hit = holdingsCache.get(ck);
     if (hit && Date.now() - hit.at < HOLDINGS_CACHE_TTL_MS) {
@@ -340,6 +341,48 @@ export async function loadTokenHoldings(options: {
       watchDecimals: w.decimals != null,
       source: 'watch',
     });
+  }
+
+  const concurrency = options.probeConcurrency ?? BALANCE_PROBE_CONCURRENCY;
+  const probe = async ([tokenHex, m]: [string, Meta]): Promise<TokenHolding | null> => {
+    let bal: bigint | null = null;
+    let error: string | undefined;
+    try {
+      bal = await fetchReferenceFungibleBalance(options.rpcUrl, tokenHex, owner);
+    } catch (e) {
+      if (!m.watched) return null;
+      error = e instanceof Error ? e.message : String(e);
+    }
+    if (bal === 0n && !m.watched) return null;
+    // Shown token without real labels or decimals: ask the node for its deploy metadata.
+    if ((!m.watchSymbol && (m.placeholder || !m.symbol)) || (!m.watchDecimals && m.decimals == null)) {
+      const full = await fetchFullDexToken(options.rpcUrl, tokenHex);
+      if (full) {
+        if (!m.watchSymbol && full.metadataSource === 'deploy' && full.symbol?.trim()) m.symbol = full.symbol;
+        if (full.metadataSource === 'deploy' && full.name?.trim()) m.name = m.name ?? full.name;
+        if (!m.watchDecimals && full.decimals != null) m.decimals = full.decimals;
+      }
+    }
+    const decimals = m.decimals ?? 0;
+    const symbol = contractTokenSymbol(m.symbol?.trim() || shortHexLabel(tokenHex));
+    const name = contractTokenName(tokenHex) ?? m.name;
+    if (bal == null) {
+      return { tokenHex, symbol, name, decimals, balanceRaw: null, balanceDisplay: '—', watched: true, error };
+    }
+    return {
+      tokenHex,
+      symbol,
+      name,
+      decimals,
+      balanceRaw: bal.toString(),
+      balanceDisplay: formatBalance(bal.toString(), decimals),
+      watched: m.watched,
+    };
+  };
+
+  if (options.onWatched && meta.size) {
+    const watched = await mapPool([...meta.entries()], concurrency, probe);
+    options.onWatched(watched.filter((row): row is TokenHolding => row != null));
   }
 
   const envCandidates = parseEnvTokenCandidates();
@@ -442,42 +485,7 @@ export async function loadTokenHoldings(options: {
   }
 
   const entries = [...meta.entries()];
-  const concurrency = options.probeConcurrency ?? BALANCE_PROBE_CONCURRENCY;
-  const results = await mapPool(entries, concurrency, async ([tokenHex, m]): Promise<TokenHolding | null> => {
-    let bal: bigint | null = null;
-    let error: string | undefined;
-    try {
-      bal = await fetchReferenceFungibleBalance(options.rpcUrl, tokenHex, owner);
-    } catch (e) {
-      if (!m.watched) return null;
-      error = e instanceof Error ? e.message : String(e);
-    }
-    if (bal === 0n && !m.watched) return null;
-    // Shown token without real labels or decimals: ask the node for its deploy metadata.
-    if ((!m.watchSymbol && (m.placeholder || !m.symbol)) || (!m.watchDecimals && m.decimals == null)) {
-      const full = await fetchFullDexToken(options.rpcUrl, tokenHex);
-      if (full) {
-        if (!m.watchSymbol && full.metadataSource === 'deploy' && full.symbol?.trim()) m.symbol = full.symbol;
-        if (full.metadataSource === 'deploy' && full.name?.trim()) m.name = m.name ?? full.name;
-        if (!m.watchDecimals && full.decimals != null) m.decimals = full.decimals;
-      }
-    }
-    const decimals = m.decimals ?? 0;
-    const symbol = contractTokenSymbol(m.symbol?.trim() || shortHexLabel(tokenHex));
-    const name = contractTokenName(tokenHex) ?? m.name;
-    if (bal == null) {
-      return { tokenHex, symbol, name, decimals, balanceRaw: null, balanceDisplay: '—', watched: true, error };
-    }
-    return {
-      tokenHex,
-      symbol,
-      name,
-      decimals,
-      balanceRaw: bal.toString(),
-      balanceDisplay: formatBalance(bal.toString(), decimals),
-      watched: m.watched,
-    };
-  });
+  const results = await mapPool(entries, concurrency, probe);
 
   const holdings = results
     .filter((x): x is TokenHolding => x != null)
@@ -521,6 +529,7 @@ export async function loadTokenHoldings(options: {
     truncatedDirectory,
   };
 
-  holdingsCache.set(ck, { at: Date.now(), holdings, meta: loadMeta });
+  if (holdings.some(row => row.error)) holdingsCache.delete(ck);
+  else holdingsCache.set(ck, { at: Date.now(), holdings, meta: loadMeta });
   return { holdings, meta: loadMeta };
 }

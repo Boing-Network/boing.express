@@ -108,7 +108,7 @@ function httpErrorMessage(status: number, statusText: string): string {
 
 async function fetchOnce(
   rpcUrl: string,
-  body: JsonRpcRequest
+  body: JsonRpcRequest | JsonRpcRequest[]
 ): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), RPC_TIMEOUT_MS);
@@ -239,6 +239,49 @@ export function chainHeight(rpcUrl: string): Promise<number> {
   return rpcCall<number>(rpcUrl, 'boing_chainHeight', []);
 }
 
+// The three discovery scans overlap. Share identical heights and pace the public
+// gateway without delaying interactive RPCs or batching writes.
+type BlockRead = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+const blockQueue = new Map<number, BlockRead[]>();
+let drainingBlocks = false;
+
+async function flushBlocks() {
+  await sleep(30);
+  while (blockQueue.size) {
+    const group = [...blockQueue].slice(0, 16);
+    const calls = group.map(([height]) => {
+      blockQueue.delete(height);
+      return { jsonrpc: JSON_RPC_VERSION, id: nextId(), method: 'boing_getBlockByHeight', params: [height, true] };
+    });
+    let delay = 500;
+    try {
+      const url = 'https://testnet-rpc.boing.network/';
+      let res = await fetchOnce(url, calls);
+      if (res.status === 429) {
+        await sleep(Math.max(10000, retryAfterMs(res, 1)));
+        res = await fetchOnce(url, calls);
+      }
+      if (res.status === 429) delay = Math.max(10000, retryAfterMs(res, 1));
+      if (!res.ok) throw new RpcClientError(httpErrorMessage(res.status, res.statusText));
+      const rows: JsonRpcResponse[] = await res.json();
+      if (!Array.isArray(rows)) throw new RpcClientError('Invalid block batch response');
+      const byId = new Map(rows.map(row => [row.id, row]));
+      group.forEach(([, readers], i) => {
+        const row = byId.get(calls[i]!.id);
+        for (const reader of readers) {
+          if (!row || row.error || row.result === undefined) {
+            reader.reject(new RpcClientError(row?.error?.message ?? 'Missing block response', row?.error?.code));
+          } else reader.resolve(row.result);
+        }
+      });
+    } catch (error) {
+      for (const [, readers] of group) for (const reader of readers) reader.reject(error);
+    }
+    await sleep(delay);
+  }
+  drainingBlocks = false;
+}
+
 /**
  * Get block by height. Pass `includeReceipts: true` for txs + receipts
  * (needed for NFT discovery from mint_batch / transfer_nft calldata).
@@ -248,6 +291,17 @@ export function getBlockByHeight(
   height: number,
   includeReceipts?: boolean
 ): Promise<unknown> {
+  if (includeReceipts && /^https:\/\/testnet-rpc\.boing\.network\/?$/.test(rpcUrl)) {
+    return new Promise((resolve, reject) => {
+      const readers = blockQueue.get(height) ?? [];
+      readers.push({ resolve, reject });
+      blockQueue.set(height, readers);
+      if (!drainingBlocks) {
+        drainingBlocks = true;
+        void flushBlocks();
+      }
+    });
+  }
   const params =
     includeReceipts === true
       ? [height, true]

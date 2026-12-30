@@ -166,7 +166,7 @@ export function TokenHoldingsPanel(props: {
           {held.map(renderRow)}
         </ul>
       )}
-      {held.length === 0 && !props.loading && (
+      {held.length === 0 && !props.loading && !holdings.some(t => t.error) && (
         <p className={styles.addressHint} data-testid="token-empty-held">
           No tokens yet
         </p>
