@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { defaultTokensForChainId, mergeWithDefaultTokens } from './defaultTokens';
 
-const USDC = '6676f971ade3982406efa3e2cdb0477923f8f2a15624c4b6ad3a432817a75e93';
-const BOING = '6fce9d3e3f13df9fc17e3fd947148a4e6ce6966538b7dd9bf2a891d3b9699c6b';
+const USDC = '9e706286bd09cfbdcc665ff13977ef53e2c2a99ab3f7eb9c05983b22b3c32014';
+const BOING = 'cd38b806cb44ce38b2f19f61fbf25aec32e1988d196fee4887c759f5f8cbc2f3';
 
 describe('defaultTokens', () => {
   it('lists testnet USDC and tBOING for chain 6913 (hex or decimal)', () => {

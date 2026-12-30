@@ -253,7 +253,9 @@ async function flushBlocks() {
       blockQueue.delete(height);
       return { jsonrpc: JSON_RPC_VERSION, id: nextId(), method: 'boing_getBlockByHeight', params: [height, true] };
     });
-    let delay = 500;
+    // The edge counts individual reads, including each batch member. Spend
+    // at most ~360 of 600 reads/minute on scans, leaving room for the DEX.
+    let delay = Math.max(500, Math.ceil(group.length * 1000 / 6));
     try {
       const url = 'https://testnet-rpc.boing.network/';
       let res = await fetchOnce(url, calls);
