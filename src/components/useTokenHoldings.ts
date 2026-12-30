@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountId } from '../boing/types';
 import { accountIdToHex } from '../boing/types';
 import { loadTokenHoldings, type TokenHolding, type TokenHoldingsLoadMeta } from '../boing/tokenHoldings';
@@ -12,9 +12,11 @@ export function useTokenHoldings(accountId: AccountId | null, network: NetworkAd
   const [meta, setMeta] = useState<TokenHoldingsLoadMeta | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const generation = useRef(0);
   const refresh = useCallback(
-    async (opts?: { bypassCache?: boolean }) => {
+    async (opts?: { bypassCache?: boolean; resume?: boolean }) => {
       if (!accountId) return;
+      const current = ++generation.current;
       setLoading(true);
       setError('');
       try {
@@ -26,13 +28,20 @@ export function useTokenHoldings(accountId: AccountId | null, network: NetworkAd
           watchlist: watch,
           networkId: network.config.id,
           bypassCache: opts?.bypassCache,
+          includeDeployScan: !opts?.resume,
+          onWatched: opts?.resume ? undefined : rows => {
+            if (current === generation.current) setHoldings(prev => [
+              ...rows, ...prev.filter(row => !row.watched && !rows.some(w => w.tokenHex === row.tokenHex)),
+            ]);
+          },
         });
+        if (current !== generation.current) return;
         setHoldings(result.holdings);
         setMeta(result.meta);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        if (current === generation.current) setError(e instanceof Error ? e.message : String(e));
       } finally {
-        setLoading(false);
+        if (current === generation.current) setLoading(false);
       }
     },
     [accountId, network.config.id, network.config.rpcUrl, network.config.chainId]
@@ -41,6 +50,14 @@ export function useTokenHoldings(accountId: AccountId | null, network: NetworkAd
     setHoldings([]);
     setMeta(null);
     void refresh();
+    const resume = () => {
+      if (document.visibilityState === 'visible') void refresh({ bypassCache: true, resume: true });
+    };
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      generation.current++;
+      document.removeEventListener('visibilitychange', resume);
+    };
   }, [refresh]);
   return {
     holdings,

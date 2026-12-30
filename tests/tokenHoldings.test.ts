@@ -266,3 +266,23 @@ describe('parseEnvTokenCandidates', () => {
     expect(parseEnvTokenCandidates()).toEqual([]);
   });
 });
+
+it('shows watched balances before discovery and never caches a failed balance as zero', async () => {
+  const watchlist = [{ tokenHex: T1, symbol: 'USD', decimals: 0, addedAt: 0 }];
+  const opts = { rpcUrl: 'x', ownerHex: ME, watchlist, includeDexDirectory: false };
+  vi.mocked(rpc.getContractStorage).mockRejectedValueOnce(new Error('offline'));
+  const failed = await loadTokenHoldings(opts);
+  expect(failed.holdings[0]?.balanceRaw).toBeNull();
+  vi.mocked(rpc.getContractStorage).mockResolvedValue('0x' + '3'.padStart(64, '0'));
+  const preview = vi.fn();
+  let previewFirst = false;
+  vi.mocked(collectFungibleDeployCandidates).mockImplementationOnce(async () => {
+    previewFirst = preview.mock.calls.length === 1;
+    return { candidates: [], fromHeight: null, toHeight: null, scanned: 0 };
+  });
+  const fresh = await loadTokenHoldings({ ...opts, onWatched: preview });
+  expect(fresh.meta.fromCache).toBe(false);
+  expect(previewFirst).toBe(true);
+  expect(preview.mock.calls[0]?.[0][0].balanceRaw).toBe('3');
+  expect(fresh.holdings[0]?.balanceRaw).toBe('3');
+});
