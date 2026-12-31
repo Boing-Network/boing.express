@@ -29,7 +29,7 @@ export function useTokenHoldings(accountId: AccountId | null, network: NetworkAd
           networkId: network.config.id,
           bypassCache: opts?.bypassCache,
           includeDeployScan: !opts?.resume,
-          onWatched: opts?.resume ? undefined : rows => {
+          onWatched: rows => {
             if (current === generation.current) setHoldings(prev => [
               ...rows, ...prev.filter(row => !row.watched && !rows.some(w => w.tokenHex === row.tokenHex)),
             ]);
@@ -59,7 +59,9 @@ export function useTokenHoldings(accountId: AccountId | null, network: NetworkAd
       document.removeEventListener('visibilitychange', resume);
     };
   }, [refresh]);
+  const refreshSettled = useCallback(() => refresh({ bypassCache: true, resume: true }), [refresh]);
   return {
+    refreshSettled,
     holdings,
     meta,
     loading,
