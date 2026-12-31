@@ -1,3 +1,4 @@
+import { notifySigned } from '../boing/signedBalance';
 /**
  * boing.express/connect — web signing flow for dApps without the extension (mobile, Safari, Firefox).
  * Protocol + security model: docs/WEB-SIGNING-FLOW.md. Every request needs an explicit click here;
@@ -270,6 +271,7 @@ export function WebSign() {
       const finalTx = chainId == null ? tippedTx : await withEstimatedGasLimit(network.config.rpcUrl, tippedTx);
       const hex = await signWith(finalTx);
       if (req.method === 'boing_signTransaction') {
+        notifySigned(senderHex, network.config.id, String(finalTx.nonce));
         respond(req, { result: hex }, 'Transaction signed. You can return to the app.');
         return;
       }
@@ -287,6 +289,7 @@ export function WebSign() {
         respond(req, { error: webError('BOING_SUBMIT_FAILED', sent.error ?? 'Submit failed.', -32603, sent.reason) }, sent.error ?? 'Submit failed.');
         return;
       }
+      notifySigned(senderHex, network.config.id, String(finalTx.nonce));
       respond(req, { result: sent.txHash ?? sent.txId }, 'Transaction sent. You can return to the app.');
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

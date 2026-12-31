@@ -1,3 +1,4 @@
+import { watchSigned } from '../boing/signedBalance';
 import { describeWalletError } from '../boing/errorMessages';
 import { buildAndSubmit, submitNote } from '../boing/submitRetry';
 import { checkNodeCompat, configuredChainIdDecimal, type NodeCompatStatus } from '../boing/nodeCompat';
@@ -232,6 +233,18 @@ export function Dashboard() {
       setRefreshing(false);
     }
   }, [accountId, network]);
+
+  const refreshSettled = tokens.refreshSettled;
+  useEffect(() => {
+    if (!accountId) return;
+    const hex = accountIdToHex(accountId);
+    return watchSigned('0x' + hex, network.config.id,
+      async () => (await rpc.getAccount(network.config.rpcUrl, hex)).nonce,
+      () => {
+        void refreshData();
+        void refreshSettled();
+      });
+  }, [accountId, network, refreshData, refreshSettled]);
 
   /** Faucet / txs can commit before RPC balance reflects the new state — refresh now and again after short delays. */
   const scheduleBalanceCatchUp = useCallback(() => {
