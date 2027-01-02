@@ -265,3 +265,7 @@ The extension and web wallet query the native token directory on both full and q
 This includes older supported fungible tokens outside the recent block scan, even without a pool.
 Watchlists remain local. On testnet the wallet requests token logos from Boing Observer using
 the public token contract ID only. No new extension permissions are required.
+
+## Extension 0.1.32
+
+Chrome Web Store update for the token discovery and logo changes in the GitHub 0.1.31 archive. The store already used 0.1.31 for an earlier build. Only the manifest version changed in the package.
