@@ -429,6 +429,37 @@ export async function loadTokenHoldings(options: {
     }
   }
 
+  // Include contracts outside the DEX and the recent deploy window. Both wallet surfaces
+  // read this directory independently, so finding a token never depends on syncing watchlists.
+  let completeDirectory = false;
+  let directoryTruncated = false;
+  if (options.includeDexDirectory !== false) {
+    let cursor: string | null = null;
+    try {
+      for (let page = 0; page < DEX_TOKEN_MAX_PAGES; page++) {
+        const response: { tokens: unknown[]; nextCursor: string | null } = await rpc.rpcCall(
+          options.rpcUrl, 'boing_listTokens', [{ limit: DEX_DISCOVERY_PAGE_LIMIT, ...(cursor ? { cursor } : {}) }]
+        );
+        if (!Array.isArray(response?.tokens)) break;
+        for (const raw of response.tokens) {
+          const standard = (raw as { standard?: string } | null)?.standard ?? '';
+          if (!/^(reference-fungible-(secured-)?v[0-9]+|wrapped-boing(-v2)?)$/.test(standard)) continue;
+          const token = parseDexTokenRow(raw);
+          if (!token) continue;
+          const prev = meta.get(token.id);
+          mergeMeta(meta, token.id, { ...token, source: 'deploy', placeholder: false });
+          const row = meta.get(token.id)!;
+          if (!prev?.watchSymbol && token.symbol) row.symbol = token.symbol;
+          if (!prev?.watchDecimals && token.decimals != null) row.decimals = token.decimals;
+        }
+        if (!response.nextCursor) { completeDirectory = true; break; }
+        if (cursor === response.nextCursor) break;
+        cursor = response.nextCursor;
+      }
+      directoryTruncated = Boolean(cursor && !completeDirectory);
+    } catch { /* Older RPCs still use DEX, watchlist and deploy discovery below. */ }
+  }
+
   let dexTokenPages = 0;
   let dexTokenRows = 0;
   let truncatedDirectory = false;
@@ -467,7 +498,7 @@ export async function loadTokenHoldings(options: {
     }
   }
 
-  if (options.includeDeployScan !== false) {
+  if (!completeDirectory && options.includeDeployScan !== false) {
     try {
       const deploy = await collectFungibleDeployCandidates(options.rpcUrl);
       deployCandidateCount = deploy.candidates.length;
@@ -526,7 +557,7 @@ export async function loadTokenHoldings(options: {
     probed: entries.length,
     heldNonZero: heldNonZero.length,
     fromCache: false,
-    truncatedDirectory,
+    truncatedDirectory: truncatedDirectory || directoryTruncated,
   };
 
   if (holdings.some(row => row.error)) holdingsCache.delete(ck);

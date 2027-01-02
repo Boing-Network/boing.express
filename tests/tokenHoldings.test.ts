@@ -286,3 +286,18 @@ it('shows watched balances before discovery and never caches a failed balance as
   expect(preview.mock.calls[0]?.[0][0].balanceRaw).toBe('3');
   expect(fresh.holdings[0]?.balanceRaw).toBe('3');
 });
+
+it('finds an older unlisted holding in both quick and full refreshes', async () => {
+  vi.mocked(rpc.listDexTokens).mockResolvedValue({tokens: []});
+  vi.mocked(rpc.rpcCall).mockImplementation(async (_url, method, params) => {
+    if (method !== 'boing_listTokens') return null;
+    const second = (params as {cursor?: string}[])[0]?.cursor;
+    return second ? {tokens:[{id:T2,standard:'reference-fungible-v2',symbol:'OLD',decimals:2}],nextCursor:null}
+      : {tokens:[{id:T1,standard:null}],nextCursor:T1};
+  });
+  vi.mocked(rpc.getContractStorage).mockResolvedValue('0x7b');
+  for (const includeDeployScan of [true,false]) {
+    const result = await loadTokenHoldings({rpcUrl:'x',ownerHex:ME,watchlist:[],includeDeployScan});
+    expect(result.holdings.map(h => [h.symbol,h.balanceDisplay])).toEqual([['OLD','1.23']]);
+  }
+});

@@ -1051,3 +1051,5 @@ details.assets-subform > .form, details.assets-subform > .textarea { margin-top:
 .hidden { display: none; }
 
 .hero-testnet { display: inline-flex; align-self: center; margin: 10px auto 0; padding: 3px 10px; border: 1px solid rgba(251, 191, 36, 0.45); border-radius: 999px; font-size: 0.72rem; font-weight: 600; color: var(--boing-warning); background: rgba(251, 191, 36, 0.08); }
+
+.token-logo { border-radius: 50%; object-fit: cover; }

@@ -88,6 +88,7 @@ export interface BoingMockOptions {
   /** `gas_used` returned by `boing_simulateTransaction` (default: field omitted). */
   simulateGasUsed?: number;
   /** Tokens returned by `boing_listDexTokens` (mocked fungible holdings). */
+  directoryTokens?: Array<{id: string; standard: string; symbol: string; decimals: number}>;
   dexTokens?: Array<{ id: string; symbol: string; decimals: number }>;
   /**
    * `boing_getContractStorage` override: return a 64-hex word (no 0x) for `(contract, key)`, or null for zero.
@@ -288,6 +289,10 @@ export async function installBoingNetworkMocks(context: BrowserContext, opts: Bo
         return;
       case 'boing_listDexPools':
         await fulfillJsonRpc(route, jsonRpcResult(id, { pools: [], nextCursor: null }));
+        return;
+      case 'boing_listTokens':
+        if (!opts.directoryTokens) break;
+        await fulfillJsonRpc(route, jsonRpcResult(id, { tokens: opts.directoryTokens, nextCursor: null }));
         return;
       case 'boing_listDexTokens':
         await fulfillJsonRpc(route, jsonRpcResult(id, { tokens: opts.dexTokens ?? [], nextCursor: null }));

@@ -258,3 +258,10 @@ Publish path: bump is already in `manifest.base.json` → `pnpm run publish:exte
 
 - [DEVELOPMENT.md](DEVELOPMENT.md) — Boing integration, Chrome Web Store section
 - [Privacy policy](https://boing.express/privacy)
+
+## Extension 0.1.31
+
+The extension and web wallet query the native token directory on both full and quick refreshes.
+This includes older supported fungible tokens outside the recent block scan, even without a pool.
+Watchlists remain local. On testnet the wallet requests token logos from Boing Observer using
+the public token contract ID only. No new extension permissions are required.
