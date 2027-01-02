@@ -28,6 +28,8 @@ export async function openFreshPopup(
 ): Promise<{ context: BrowserContext; popup: Page; close: () => Promise<void> }> {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boing-e2e-redesign-'));
   const context = await chromium.launchPersistentContext(userDataDir, {
+    // The headless shell lacks extension service workers. Use full Chromium in headless CI.
+    channel: extensionE2EHeadless() ? 'chromium' : undefined,
     headless: extensionE2EHeadless(),
     args: getExtensionChromeArgs(extensionPathArg),
   });

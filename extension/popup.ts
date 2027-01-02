@@ -2080,7 +2080,9 @@ enableTabKeyboard(document.querySelector('.segmented[role="tablist"]'));
 // --- Fungible tokens (Wallet list + Transfer > Token)
 let tokenHoldings: TokenHolding[] = [];
 
+let tokenRefresh = 0;
 async function refreshTokens(): Promise<void> {
+  const request = ++tokenRefresh;
   if (!accountId) return;
   const list = document.getElementById('token-list');
   const empty = document.getElementById('token-empty');
@@ -2098,8 +2100,10 @@ async function refreshTokens(): Promise<void> {
       networkId: net.config.id,
       bypassCache: true,
     });
+    if (request !== tokenRefresh || !accountId || ownerHex !== accountIdToHex(accountId) || net.config.id !== selectedNetworkId) return;
     tokenHoldings = result.holdings;
   } catch (e) {
+    if (request !== tokenRefresh) return;
     tokenHoldings = [];
     if (err) {
       err.textContent = describeWalletError(e);
@@ -2131,6 +2135,16 @@ async function refreshTokens(): Promise<void> {
     bal.className = 'token-balance';
     bal.textContent = t.error ? 'unavailable' : t.balanceDisplay;
     if (t.error) bal.title = t.error;
+    if (isTestnet) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.width = image.height = 26;
+      image.className = 'token-logo';
+      image.referrerPolicy = 'no-referrer';
+      image.addEventListener('error', () => image.remove());
+      image.src = 'https://boing.observer/api/asset/logo?id=' + t.tokenHex;
+      li.append(image);
+    }
     li.append(left, bal);
     if (t.watched) {
       const rm = document.createElement('button');

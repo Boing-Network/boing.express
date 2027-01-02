@@ -41,6 +41,10 @@ export function TokenHoldingsPanel(props: {
     const href = hasExplorer ? observerAssetUrl(explorerBase, t.tokenHex, networkIsTestnet) : undefined;
     return (
       <li key={t.tokenHex} className={styles.txHistoryItem} data-testid="token-row">
+        {networkIsTestnet && <img key={t.tokenHex} alt="" width={26} height={26} loading="lazy"
+          style={{ borderRadius: '50%', objectFit: 'cover' }} referrerPolicy="no-referrer"
+          src={'https://boing.observer/api/asset/logo?id=' + t.tokenHex}
+          onError={e => { e.currentTarget.hidden = true; }} />}
         {href ? (
           <a
             href={href}
