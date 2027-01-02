@@ -1,3 +1,4 @@
+import { tokenLabelIssue } from './tokenLabel';
 /**
  * Fungible token holdings for the Wallet tab.
  *
@@ -364,8 +365,10 @@ export async function loadTokenHoldings(options: {
       }
     }
     const decimals = m.decimals ?? 0;
-    const symbol = contractTokenSymbol(m.symbol?.trim() || shortHexLabel(tokenHex));
-    const name = contractTokenName(tokenHex) ?? m.name;
+    const trusted = contractTokenName(tokenHex);
+    const flagged = !trusted && (tokenLabelIssue(m.symbol) || tokenLabelIssue(m.name));
+    const symbol = flagged ? shortHexLabel(tokenHex) : contractTokenSymbol(m.symbol?.trim() || shortHexLabel(tokenHex));
+    const name = flagged ? 'Flagged token' : trusted ?? m.name;
     if (bal == null) {
       return { tokenHex, symbol, name, decimals, balanceRaw: null, balanceDisplay: '—', watched: true, error };
     }
